@@ -85,7 +85,7 @@ export function renderDay({ date, tasks, win, now, conflicts }) {
   const rows = tasks.map((t) => {
     const status = taskStatus(t, now);
     return h('div', { class: `g-row${t.done ? ' is-done' : ''}`, dataset: { id: t.id } },
-      h('div', { class: 'g-label' },
+      h('div', { class: 'g-label g-toggle', dataset: { toggle: t.id }, title: t.done ? '单击标为未完成' : '单击标为已完成' },
         h('span', { class: `dot s-${status}`, title: STATUS_LABEL[status] }),
         h('span', { class: 'g-label-text' },
           h('b', {}, t.title),

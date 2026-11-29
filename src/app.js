@@ -170,19 +170,31 @@ function renderList(dayTasks, now) {
   const conflicts = findConflicts(dayTasks);
   list.replaceChildren(...dayTasks.map((t) => {
     const status = taskStatus(t, now);
-    return h('li', { class: `item s-${status}`, dataset: { id: t.id } },
+    // 单击整行 = 切换完成 / 未完成；编辑走右侧的 ✎
+    return h('li', {
+      class: `item s-${status}`,
+      dataset: { id: t.id },
+      title: t.done ? '单击标为未完成' : '单击标为已完成',
+      onclick: (e) => { if (!e.target.closest('input, .item-edit')) toggleDone(t.id); },
+    },
       h('input', {
         type: 'checkbox', checked: t.done, 'aria-label': `完成：${t.title}`,
         onchange: (e) => store.update(t.id, { done: e.target.checked }),
       }),
-      h('button', { type: 'button', class: 'item-main', onclick: () => openEditor(t) },
+      h('div', { class: 'item-main' },
         h('span', { class: 'item-title' }, t.title),
         h('span', { class: 'item-meta' },
           `${formatHM(t.start)}–${formatHM(t.end)} · ${formatDuration(t.end - t.start)}`,
           t.category ? h('span', { class: 'chip' }, t.category) : null,
           conflicts.has(t.id) ? h('span', { class: 'warn', title: '与其它任务时间重叠' }, '⚠ 重叠') : null)),
-      h('span', { class: `badge s-${status}` }, STATUS_LABEL[status]));
+      h('span', { class: `badge s-${status}` }, STATUS_LABEL[status]),
+      h('button', { type: 'button', class: 'item-edit', title: '编辑', 'aria-label': `编辑：${t.title}`, onclick: () => openEditor(t) }, '✎'));
   }));
+}
+
+function toggleDone(id) {
+  const t = store.state.tasks.find((x) => x.id === id);
+  if (t) store.update(id, { done: !t.done });
 }
 
 // ---------- 一句话添加：边输边预览 ----------
@@ -324,6 +336,11 @@ function toast(msg, actionLabel, onAction) {
 const chart = $('chart');
 
 chart.addEventListener('click', (e) => {
+  const toggle = e.target.closest('[data-toggle]');
+  if (toggle) {
+    toggleDone(toggle.dataset.toggle);
+    return;
+  }
   const pick = e.target.closest('[data-pick]');
   if (pick) {
     selected = pick.dataset.pick;
