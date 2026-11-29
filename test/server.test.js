@@ -21,6 +21,8 @@ async function boot(t, env = {}) {
 test('鉴权：健康检查公开，其它要口令；登录写 cookie', async (t) => {
   const { base } = await boot(t);
   assert.equal((await fetch(`${base}/healthz`)).status, 200);
+  for (const pub of ['/manifest.webmanifest', '/sw.js', '/icons/icon-192.png']) assert.equal((await fetch(base + pub)).status, 200, pub);
+  assert.equal((await fetch(`${base}/icons/../package.json`)).status, 401);
   assert.equal((await fetch(`${base}/api/state`)).status, 401);
   assert.equal((await fetch(`${base}/api/state`, { headers: { authorization: 'Bearer wrong' } })).status, 401);
   const home = await fetch(`${base}/`, { redirect: 'manual' });

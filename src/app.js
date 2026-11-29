@@ -113,3 +113,6 @@ if (new URLSearchParams(location.search).has('demo') && !tasksOn(store.state.tas
 
 app.render();
 notifyReady();
+
+// 服务模式：注册 service worker，浏览器里可「安装为应用」（需要 HTTPS 或 localhost）
+if (server && 'serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});

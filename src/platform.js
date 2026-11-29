@@ -35,7 +35,7 @@ export function pickStorage() {
 
 /** 导出文件：App 里弹系统保存面板；浏览器里触发下载 */
 export function saveFile(name, content) {
-  if (native) {
+  if (window.webkit?.messageHandlers?.exportFile) {
     post('exportFile', { name, content });
     return;
   }

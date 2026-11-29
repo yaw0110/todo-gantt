@@ -1,0 +1,9 @@
+.git
+.env
+node_modules
+dist
+mac
+scripts
+test
+*.md
+.DS_Store

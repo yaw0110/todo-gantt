@@ -142,6 +142,9 @@ export function startServer({ env = process.env, port = Number(env.PORT || 8080)
         return send(res, 200, LOGIN_PAGE(false), TYPES['.html']);
       }
 
+      // 安装为应用需要的清单、图标、service worker 不含数据，公开（浏览器取清单时不带 cookie）
+      if (req.method === 'GET' && (route === 'manifest.webmanifest' || route === 'sw.js' || route.startsWith('icons/'))) return serveStatic(res, route);
+
       if (!authed(req)) {
         if (req.method === 'GET' && (route === '' || route === 'index.html')) return send(res, 303, '', 'text/plain', { location: 'login' });
         return send(res, 401, { error: '需要访问口令' }, undefined, { 'www-authenticate': 'Bearer' });

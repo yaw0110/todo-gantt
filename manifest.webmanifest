@@ -1,0 +1,15 @@
+{
+  "name": "时段待办",
+  "short_name": "时段待办",
+  "description": "按时间段安排待办，用甘特图看清每个时段做什么",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f6f7",
+  "theme_color": "#5b5bd6",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
