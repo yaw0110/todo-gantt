@@ -60,15 +60,12 @@ function legend(tasks) {
     h('span', { class: 'chart-hint' }, '在时间刻度上拖动可框选时段，批量完成或删除'));
 }
 
-/** 横轴窗口：默认 9–22 点，扩到能装下所有任务；「现在」离得不远（3 小时内）时也框进去，半夜就不硬拉长 */
+/** 横轴窗口：默认 9–22 点，扩到能装下所有任务；看今天时总把「现在」框进去，红线始终可见 */
 function windowFor(tasks, includesToday, now) {
   if (store.state.settings.fullDay) return [0, DAY_MIN];
-  const win = viewWindow(tasks, [9 * 60, 22 * 60]);
   const n = minutesOf(now);
-  if (includesToday && n >= win[0] - 180 && n <= win[1] + 180) {
-    return viewWindow([...tasks, { start: n, end: Math.min(DAY_MIN, n + 1) }], win);
-  }
-  return win;
+  const extra = includesToday ? [{ start: n, end: Math.min(DAY_MIN, n + 1) }] : [];
+  return viewWindow([...tasks, ...extra], [9 * 60, 22 * 60]);
 }
 
 function render() {
@@ -91,6 +88,8 @@ function render() {
   $('undoBtn').disabled = !store.canUndo;
   $('fullDayBtn').textContent = settings.fullDay ? '✓ 显示全天 0–24 点' : '显示全天 0–24 点';
   applyTheme();
+
+  renderSidebar(dayTasks, now);
 
   const chart = $('chart');
   if (isWeek) {
@@ -151,6 +150,45 @@ function scrollToFocus(showNow, dayTasks, now) {
     const x = ((focus - lo) / (hi - lo)) * tr.offsetWidth;
     wrap.scrollLeft = Math.max(0, x - (wrap.clientWidth - label) * 0.25);
   });
+}
+
+// ---------- 左侧栏：进度 + 待办清单 ----------
+
+function renderSidebar(dayTasks, now) {
+  const s = summarize(dayTasks);
+  const pct = s.total ? (s.done / s.total) * 100 : 0;
+  $('stats').replaceChildren(
+    h('div', { class: 'stats-line' },
+      h('b', {}, s.total ? `${s.done} / ${s.total} 完成` : '今天还没有安排'),
+      s.total ? h('span', {}, `共 ${formatDuration(s.plannedMin)}`) : null),
+    h('i', { class: 'progress', style: { '--pct': `${pct}%` } }),
+  );
+  const list = $('list');
+  if (!dayTasks.length) {
+    list.replaceChildren(h('li', { class: 'empty' }, '在上面说一句话，或在右侧甘特图里拖出一个时间段。'));
+    return;
+  }
+  const conflicts = findConflicts(dayTasks);
+  list.replaceChildren(...dayTasks.map((t) => {
+    const status = taskStatus(t, now);
+    return h('li', {
+      class: `item${t.done ? ' is-done' : ''}`,
+      dataset: { id: t.id },
+      title: t.done ? '单击标为未完成' : '单击标为已完成',
+      onclick: (e) => { if (!e.target.closest('.item-edit')) toggleDone(t.id); },
+    },
+    h('span', { class: `ck${t.done ? ' on' : ''}`, role: 'checkbox', 'aria-checked': String(t.done), 'aria-label': t.title }),
+    h('div', { class: 'item-main' },
+      h('b', {}, t.title),
+      h('small', {},
+        h('span', {}, `${formatHM(t.start)}–${formatHM(t.end)}`),
+        h('span', {}, formatDuration(t.end - t.start)),
+        status === 'active' ? h('span', { class: 'live' }, '进行中') : null,
+        status === 'overdue' ? h('span', { class: 'late' }, '已过时') : null,
+        conflicts.has(t.id) ? h('span', { class: 'clash', title: '与其它任务时间重叠' }, '重叠') : null)),
+    h('i', { class: `cat c${colorIndex(t.category)}`, title: t.category || '未分类' }),
+    h('button', { type: 'button', class: 'item-edit', title: '编辑', 'aria-label': `编辑：${t.title}`, onclick: () => openEditor(t) }, '✎'));
+  }));
 }
 
 function toggleDone(id) {
@@ -448,7 +486,7 @@ function drawSelection(live) {
   body.append(h('div', { class: 'g-sel', style }));
   axis.append(h('div', { class: 'g-axis-sel', style }, h('span', {}, `${range} · ${picked.length} 项`)));
   for (const t of picked) {
-    document.querySelectorAll(`.g-bar[data-id="${CSS.escape(t.id)}"], .g-row[data-id="${CSS.escape(t.id)}"]`)
+    document.querySelectorAll(`.g-bar[data-id="${CSS.escape(t.id)}"], .g-row[data-id="${CSS.escape(t.id)}"], .item[data-id="${CSS.escape(t.id)}"]`)
       .forEach((el) => el.classList.add('picked'));
   }
   if (live) {
@@ -489,7 +527,7 @@ $('selCancel').addEventListener('click', clearSelection);
 function highlight(id, on) {
   document.querySelectorAll(`[data-id="${CSS.escape(id)}"]`).forEach((el) => el.classList.toggle('hl', on));
 }
-for (const root of [chart]) {
+for (const root of [chart, $('list')]) {
   root.addEventListener('pointerover', (e) => { const el = e.target.closest('[data-id]'); if (el && !drag) highlight(el.dataset.id, true); });
   root.addEventListener('pointerout', (e) => { const el = e.target.closest('[data-id]'); if (el) highlight(el.dataset.id, false); });
 }
@@ -601,7 +639,7 @@ if ('ResizeObserver' in window) new ResizeObserver(() => { if (!drag) markNarrow
 
 const flashIds = new Set();
 function flash() {
-  flashIds.forEach((id) => document.querySelectorAll(`.g-bar[data-id="${CSS.escape(id)}"], .g-row[data-id="${CSS.escape(id)}"]`)
+  flashIds.forEach((id) => document.querySelectorAll(`.g-bar[data-id="${CSS.escape(id)}"], .g-row[data-id="${CSS.escape(id)}"], .item[data-id="${CSS.escape(id)}"]`)
     .forEach((el) => el.classList.add('flash')));
 }
 store.subscribe(() => requestAnimationFrame(flash));

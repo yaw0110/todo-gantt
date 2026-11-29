@@ -2,7 +2,7 @@
 // 日视图左列就是待办清单（点一下切换完成、✎ 编辑），右侧时间轴与之逐行对齐。
 import { h } from './dom.js';
 import {
-  STATUS_LABEL, assignLanes, colorIndex, formatDuration, formatHM,
+  STATUS_LABEL, assignLanes, colorIndex, dateLabel, formatDuration, formatHM,
   minutesOf, parseDateKey, summarize, taskStatus, toDateKey, weekdayLabel,
 } from './core.js';
 
@@ -42,7 +42,12 @@ function axis(win, now, showNow) {
     if (nowShown && Math.abs(m - n) < 35) continue; // 让位给「现在」的时间标签
     ticks.push(h('span', { class: 'tick', style: { left: `${pct(m)}%` } }, String(m / 60)));
   }
-  if (nowShown) ticks.push(h('span', { class: 'now-pill', style: { left: `${pct(n)}%` } }, formatHM(n)));
+  if (nowShown) {
+    // 贴边时不居中，免得被裁掉一半
+    const p = pct(n);
+    const edge = p < 4 ? ' at-start' : p > 96 ? ' at-end' : '';
+    ticks.push(h('span', { class: `now-pill${edge}`, style: { left: `${p}%` } }, formatHM(n)));
+  }
   return h('div', { class: 'g-axis', dataset: { lo, hi }, title: '按住拖动可框选时段：批量删除或标为完成' }, ticks);
 }
 
@@ -82,56 +87,42 @@ function nowLine(win, now) {
   return h('div', { class: 'g-now', style: { '--p': (m - win[0]) / (win[1] - win[0]) } });
 }
 
-/** 左列的一行待办 */
-function todoLabel(t, now, conflicts) {
+/** 甘特图左列：任务名 + 时间（完整清单在左侧栏）；单击切换完成 */
+function todoLabel(t, now) {
   const status = taskStatus(t, now);
-  const meta = [
-    h('span', { class: `when s-${status}` }, `${range(t)}`),
-    status === 'active' ? h('span', { class: 'live' }, '进行中') : null,
-    status === 'overdue' ? h('span', { class: 'late' }, '已过时') : null,
-    conflicts.has(t.id) ? h('span', { class: 'clash', title: '与其它任务时间重叠' }, '重叠') : null,
-  ];
   return h('div', {
     class: 'g-label todo',
     dataset: { toggle: t.id },
     title: t.done ? '单击标为未完成' : '单击标为已完成',
   },
-  h('span', { class: `ck${t.done ? ' on' : ''}`, role: 'checkbox', 'aria-checked': String(t.done), 'aria-label': t.title }),
+  h('i', { class: `cat c${colorIndex(t.category)}` }),
   h('span', { class: 'g-label-text' },
     h('b', {}, t.title),
-    h('small', {}, meta)),
-  h('i', { class: `cat c${colorIndex(t.category)}`, title: t.category || '未分类' }),
-  h('button', { type: 'button', class: 'g-edit', dataset: { edit: t.id }, title: '编辑', 'aria-label': `编辑：${t.title}` }, '✎'));
+    h('small', {}, h('span', { class: `when s-${status}` }, range(t)))));
 }
 
-function summaryHead(tasks) {
-  const s = summarize(tasks);
-  const pct = s.total ? (s.done / s.total) * 100 : 0;
-  return h('div', { class: 'g-label g-sum' },
-    h('span', {}, s.total ? `${s.done} / ${s.total} 完成` : '待办'),
-    s.total ? h('small', {}, `共 ${formatDuration(s.plannedMin)}`) : null,
-    h('i', { class: 'progress', style: { '--pct': `${pct}%` } }));
+function headLabel(text) {
+  return h('div', { class: 'g-label g-sum' }, h('span', {}, text));
 }
 
 /** 日视图：每个任务一行，最后一行留空用来拖出新任务 */
 export function renderDay({ date, tasks, win, now, conflicts }) {
   const isToday = date === toDateKey(now);
   const rows = tasks.map((t) => h('div', { class: `g-row${t.done ? ' is-done' : ''}`, dataset: { id: t.id } },
-    todoLabel(t, now, conflicts),
+    todoLabel(t, now),
     track(date, win, '', [bar(t, win, now, conflicts, { withTime: true }), caption(t, win)])));
   rows.push(h('div', { class: 'g-row g-new' },
-    h('div', { class: 'g-label muted' }, tasks.length ? '在右侧拖出时间段新建' : '还没有安排 · 在上方输入一句话，或在右侧拖出时间段'),
+    h('div', { class: 'g-label muted' }, '在右侧拖出时间段新建'),
     track(date, win, 'g-track-new', [])));
 
   return h('div', { class: 'gantt day', style: { '--hours': (win[1] - win[0]) / 60 } },
-    h('div', { class: 'g-row g-head' }, summaryHead(tasks), axis(win, now, isToday)),
+    h('div', { class: 'g-row g-head' }, headLabel(dateLabel(date)), axis(win, now, isToday)),
     h('div', { class: 'g-body' }, rows, isToday ? nowLine(win, now) : null));
 }
 
 /** 周视图：每天一行，当天重叠的任务分泳道；点左侧日期进入那天的日视图 */
 export function renderWeek({ days, tasksByDay, win, now, selected, conflicts }) {
   const today = toDateKey(now);
-  const all = [...tasksByDay.values()].flat();
   const rows = days.map((d) => {
     const ts = tasksByDay.get(d) ?? [];
     const { lanes, count } = assignLanes(ts);
@@ -148,6 +139,6 @@ export function renderWeek({ days, tasksByDay, win, now, selected, conflicts }) 
         { '--lanes': count }));
   });
   return h('div', { class: 'gantt week', style: { '--hours': (win[1] - win[0]) / 60 } },
-    h('div', { class: 'g-row g-head' }, summaryHead(all), axis(win, now, days.includes(today))),
+    h('div', { class: 'g-row g-head' }, headLabel('本周'), axis(win, now, days.includes(today))),
     h('div', { class: 'g-body' }, rows));
 }

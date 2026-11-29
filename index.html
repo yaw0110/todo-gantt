@@ -45,12 +45,16 @@
 
   <div id="banner" class="banner" hidden></div>
 
-  <main class="main">
-    <form id="quickForm" class="quick" autocomplete="off">
-      <span class="quick-plus" aria-hidden="true">＋</span>
-      <input id="quickInput" placeholder="添加任务，比如「明天上午10点 和产品开会 1小时」，回车保存" aria-label="一句话添加任务">
-      <div id="quickPreview" class="preview" hidden></div>
-    </form>
+  <main class="layout">
+    <aside class="panel">
+      <form id="quickForm" class="quick" autocomplete="off">
+        <span class="quick-plus" aria-hidden="true">＋</span>
+        <input id="quickInput" placeholder="添加任务，如「明天10点 开会 1小时」" aria-label="一句话添加任务">
+        <div id="quickPreview" class="preview" hidden></div>
+      </form>
+      <div id="stats" class="stats"></div>
+      <ul id="list" class="list"></ul>
+    </aside>
     <section class="chart-wrap" aria-label="甘特图">
       <div id="chart"></div>
     </section>
