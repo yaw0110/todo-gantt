@@ -11,9 +11,8 @@
   <header class="topbar">
     <div class="nav">
       <button type="button" id="prevBtn" class="icon" aria-label="上一天">‹</button>
-      <button type="button" id="titleBtn" class="title" title="选择日期"><span id="dayTitle"></span><small id="daySub"></small></button>
+      <button type="button" id="titleBtn" class="title" title="选择日期" aria-haspopup="dialog" aria-expanded="false"><span id="dayTitle"></span><small id="daySub"></small></button>
       <button type="button" id="nextBtn" class="icon" aria-label="下一天">›</button>
-      <input type="date" id="datePick" class="visually-hidden" tabindex="-1" aria-hidden="true">
       <button type="button" id="todayBtn" class="ghost">今天</button>
     </div>
     <div class="spacer"></div>
@@ -64,7 +63,12 @@
         <input name="title" maxlength="200" autocomplete="off">
       </label>
       <div class="row3">
-        <label class="field">日期<input type="date" name="date"></label>
+        <div class="field">日期
+          <div class="date-wrap">
+            <button type="button" id="editDateBtn" class="date-field" aria-haspopup="dialog" aria-expanded="false"></button>
+            <input type="hidden" name="date">
+          </div>
+        </div>
         <label class="field">开始<input type="time" name="start" step="300"></label>
         <label class="field">结束<input type="time" name="end" step="300"></label>
       </div>

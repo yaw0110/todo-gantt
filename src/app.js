@@ -1,6 +1,7 @@
 import { h } from './dom.js';
 import { createStore } from './store.js';
 import { parseQuickAdd } from './nlp.js';
+import { calendarOpen, closeCalendar, toggleCalendar } from './calendar.js';
 import { renderDay, renderWeek, barGeometry, captionGeometry, captionText, fillBarText } from './gantt.js';
 import {
   DAY_MIN, SNAP, STATUS_LABEL, addDays, clamp, colorIndex, dateLabel, snap, tasksInRange, findConflicts, formatDuration, formatHM, isValidDateKey,
@@ -81,7 +82,6 @@ function render() {
   $('fullDayBtn').setAttribute('aria-pressed', String(settings.fullDay));
   $('prevBtn').setAttribute('aria-label', isWeek ? '上一周' : '上一天');
   $('nextBtn').setAttribute('aria-label', isWeek ? '下一周' : '下一天');
-  $('datePick').value = selected;
   const days = weekDays(selected);
   const md = (d) => dateLabel(d).split(' ')[0];
   $('dayTitle').textContent = isWeek ? `${md(days[0])} – ${md(days[6])}` : md(selected);
@@ -222,7 +222,7 @@ function openEditor(task, preset = {}) {
   const t = task ?? { title: '', category: '', note: '', done: false, ...preset };
   $('editorTitle').textContent = task ? '编辑任务' : '新建任务';
   form.title.value = t.title;
-  form.date.value = t.date;
+  setEditorDate(t.date);
   form.start.value = timeValue(t.start);
   form.end.value = timeValue(t.end);
   form.category.value = t.category;
@@ -233,6 +233,15 @@ function openEditor(task, preset = {}) {
   editor.showModal();
   form.title.focus();
 }
+
+function setEditorDate(d) {
+  form.date.value = d;
+  $('editDateBtn').textContent = dateLabel(d);
+}
+$('editDateBtn').addEventListener('click', () => {
+  toggleCalendar(document.querySelector('.date-wrap'), $('editDateBtn'), { value: form.date.value, marks: hasTasksOn, onPick: setEditorDate });
+});
+editor.addEventListener('close', closeCalendar);
 
 function editorError(msg) {
   const p = $('editorError');
@@ -487,14 +496,9 @@ for (const root of [chart]) {
 
 // ---------- 顶栏与面板 ----------
 
+const hasTasksOn = (d) => store.state.tasks.some((t) => t.date === d);
 $('titleBtn').addEventListener('click', () => {
-  const dp = $('datePick');
-  try {
-    dp.showPicker();
-  } catch {
-    dp.focus();
-    dp.click();
-  }
+  toggleCalendar(document.querySelector('.nav'), $('titleBtn'), { value: selected, marks: hasTasksOn, onPick: goTo });
 });
 
 const moreBtn = $('moreBtn');
@@ -512,7 +516,6 @@ const goTo = (d) => { selected = d; render(); };
 $('prevBtn').addEventListener('click', () => goTo(addDays(selected, -step())));
 $('nextBtn').addEventListener('click', () => goTo(addDays(selected, step())));
 $('todayBtn').addEventListener('click', () => goTo(toDateKey(new Date())));
-$('datePick').addEventListener('change', (e) => { if (isValidDateKey(e.target.value)) goTo(e.target.value); });
 document.querySelectorAll('.seg [data-view]').forEach((b) => b.addEventListener('click', () => store.setSettings({ view: b.dataset.view })));
 $('fullDayBtn').addEventListener('click', () => store.setSettings({ fullDay: !store.state.settings.fullDay }));
 $('paletteSel').addEventListener('change', (e) => store.setSettings({ palette: e.target.value }));
@@ -559,6 +562,11 @@ document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !typing && !editor.open) {
     e.preventDefault();
     undo();
+    return;
+  }
+  if (e.key === 'Escape' && calendarOpen()) {
+    e.preventDefault(); // 在编辑框里按 Esc 只收日历，不关编辑框
+    closeCalendar();
     return;
   }
   if (e.key === 'Escape' && !moreMenu.hidden) {
