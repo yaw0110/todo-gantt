@@ -4,6 +4,10 @@
 export const DAY_MIN = 1440;
 export const SNAP = 15;
 export const DEFAULT_DURATION = 60;
+/** 甘特图横轴默认显示的时段（有更早 / 更晚的任务时自动扩展） */
+export const DEFAULT_WINDOW = [9 * 60, 22 * 60];
+/** 某天还没有任务时，新任务默认从几点开始 */
+export const DEFAULT_START = 9 * 60;
 export const PALETTE_SIZE = 8;
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -139,7 +143,7 @@ export function normalizeTask(raw) {
   };
 }
 
-export const byTime = (a, b) => a.start - b.start || a.end - b.end || a.title.localeCompare(b.title);
+const byTime = (a, b) => a.start - b.start || a.end - b.end || a.title.localeCompare(b.title);
 
 export function tasksOn(tasks, date) {
   return tasks.filter((t) => t.date === date).sort(byTime);
@@ -213,7 +217,7 @@ export function summarize(tasks) {
 }
 
 /** 甘特图横轴窗口：至少覆盖 base，再扩到能装下所有任务，取整点 */
-export function viewWindow(tasks, base = [7 * 60, 23 * 60]) {
+export function viewWindow(tasks, base = DEFAULT_WINDOW) {
   let lo = base[0];
   let hi = base[1];
   for (const t of tasks) {
@@ -225,7 +229,7 @@ export function viewWindow(tasks, base = [7 * 60, 23 * 60]) {
 
 /** 新任务默认从哪开始：当天已有任务之后；今天则不早于现在 */
 export function suggestStart(dayTasks, date, now = new Date()) {
-  let s = dayTasks.length ? Math.max(...dayTasks.map((t) => t.end)) : 9 * 60;
+  let s = dayTasks.length ? Math.max(...dayTasks.map((t) => t.end)) : DEFAULT_START;
   if (date === toDateKey(now)) s = Math.max(dayTasks.length ? s : 0, snapUp(minutesOf(now)));
   return clamp(s, 0, DAY_MIN - DEFAULT_DURATION);
 }
@@ -256,7 +260,7 @@ export const PALETTES = { morandi: '莫兰迪', fresh: '清新', vivid: '鲜明'
 
 // ---------- 存档 ----------
 
-export const STATE_VERSION = 1;
+const STATE_VERSION = 1;
 export const DEFAULT_SETTINGS = { view: 'day', theme: 'system', fullDay: false, palette: 'morandi' };
 
 /** 读存档 / 导入文件：接受 { version, tasks, settings } 或直接一个任务数组 */

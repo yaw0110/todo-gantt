@@ -1,9 +1,9 @@
 // MCP 服务（stdio，按行 JSON-RPC），零依赖。让 agent 直接读写「时段待办」的任务。
 import readline from 'node:readline';
 import { dataFile, mutate, readState } from './datafile.js';
-import { addTask, formatTask, listTasks, postpone, removeBatch, removeTask, taskJSON, updateTask } from './ops.js';
-import { parseDateText, parseQuickAdd } from './nlp.js';
-import { dateLabel, formatDuration, formatHM, suggestStart, tasksOn, toDateKey } from './core.js';
+import { addTask, formatTask, listTasks, parseTaskText, postpone, removeBatch, removeTask, taskJSON, updateTask } from './ops.js';
+import { parseDateText } from './nlp.js';
+import { dateLabel, formatDuration, formatHM, toDateKey } from './core.js';
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -30,7 +30,7 @@ const text = (s) => ({ content: [{ type: 'text', text: s }] });
 const err = (s) => ({ content: [{ type: 'text', text: s }], isError: true });
 const json = (obj) => `\n\n\`\`\`json\n${JSON.stringify(obj, null, 2)}\n\`\`\``;
 
-export function makeTools(file, clock = () => new Date()) {
+function makeTools(file, clock = () => new Date()) {
   return [
     {
       name: 'add_task',
@@ -203,7 +203,7 @@ export function makeTools(file, clock = () => new Date()) {
         const { tasks } = readState(file);
         const base = args.date ? parseDateText(args.date, now) : toDateKey(now);
         if (!base) return err(`看不懂日期「${args.date}」`);
-        const r = parseQuickAdd(args.text, { now, baseDate: base, startFor: (d) => suggestStart(tasksOn(tasks, d), d, now) });
+        const r = parseTaskText(tasks, args.text, { now, baseDate: base });
         if (r.error) return err(r.error);
         return text(`${dateLabel(r.date)} ${formatHM(r.start)}–${formatHM(r.end)}（${formatDuration(r.end - r.start)}） ${r.title}`
           + `${r.category ? ` #${r.category}${r.categoryInferred ? '（猜的）' : ''}` : ''}${r.timeGiven ? '' : '（未写时间，自动排）'}`

@@ -77,7 +77,8 @@ test('统计、窗口、默认开始、顺延', () => {
   ];
   const day = C.tasksOn(ts, '2026-11-29');
   assert.deepEqual(C.summarize(day), { total: 2, done: 1, plannedMin: 150, doneMin: 60 });
-  assert.deepEqual(C.viewWindow(day), [360, 1380]);
+  assert.deepEqual(C.viewWindow(day), [360, 1320]); // 默认 9–22，扩到 6 点
+  assert.deepEqual(C.viewWindow([]), C.DEFAULT_WINDOW);
   assert.deepEqual(C.viewWindow([{ start: 30, end: 1430 }]), [0, 1440]);
   assert.equal(C.suggestStart(day, '2026-11-30', new Date(2026, 10, 29, 10, 0)), 690);
   assert.equal(C.suggestStart([], '2026-11-30', new Date(2026, 10, 29, 10, 0)), 540);

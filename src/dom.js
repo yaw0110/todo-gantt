@@ -21,3 +21,12 @@ export function h(tag, props = {}, ...children) {
   }
   return el;
 }
+
+export const $ = (id) => document.getElementById(id);
+
+/** 给几个 data-id 相同的元素（甘特条、甘特行、清单项）一起加 / 去 class */
+export function markTask(id, cls, on = true) {
+  const sel = CSS.escape(id);
+  document.querySelectorAll(`.g-bar[data-id="${sel}"], .g-row[data-id="${sel}"], .item[data-id="${sel}"]`)
+    .forEach((el) => el.classList.toggle(cls, on));
+}

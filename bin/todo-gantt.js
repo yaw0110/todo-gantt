@@ -2,9 +2,9 @@
 // 时段待办 CLI：读写 Mac App 的数据文件；`todo-gantt mcp` 以 MCP 服务运行。
 import fs from 'node:fs';
 import { dataFile, mutate, readState } from '../src/datafile.js';
-import { addTask, formatTask, listTasks, postpone, removeBatch, removeTask, taskJSON, updateTask } from '../src/ops.js';
-import { parseDateText, parseQuickAdd } from '../src/nlp.js';
-import { dateLabel, formatDuration, formatHM, suggestStart, tasksOn, toDateKey } from '../src/core.js';
+import { addTask, formatTask, listTasks, parseTaskText, postpone, removeBatch, removeTask, taskJSON, updateTask } from '../src/ops.js';
+import { parseDateText } from '../src/nlp.js';
+import { dateLabel, formatDuration, formatHM, toDateKey } from '../src/core.js';
 import { startMcp } from '../src/mcp.js';
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -127,7 +127,7 @@ try {
     case 'parse': {
       const { tasks } = readState(file);
       const base = opt.date ? parseDateText(opt.date, now) : toDateKey(now);
-      const r = check(parseQuickAdd(pos.join(' '), { now, baseDate: base ?? toDateKey(now), startFor: (d) => suggestStart(tasksOn(tasks, d), d, now) }));
+      const r = check(parseTaskText(tasks, pos.join(' '), { now, baseDate: base ?? undefined }));
       out(`${dateLabel(r.date)}  ${formatHM(r.start)}–${formatHM(r.end)}（${formatDuration(r.end - r.start)}）  ${r.title}${r.category ? `  #${r.category}${r.categoryInferred ? '（猜的）' : ''}` : ''}`,
         { title: r.title, date: r.date, start: formatHM(r.start), end: formatHM(r.end), category: r.category });
       break;

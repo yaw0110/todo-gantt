@@ -1,6 +1,6 @@
 // 任务的增删改查，供 CLI 与 MCP 共用。纯函数：输入任务数组，返回新数组，不碰文件。
 import {
-  DAY_MIN, STATUS_LABEL, addDays, dateLabel, formatDuration, formatHM, normalizeTask, parseHM,
+  DAY_MIN, DEFAULT_DURATION, STATUS_LABEL, addDays, dateLabel, formatDuration, formatHM, normalizeTask, parseHM,
   postponeUnfinished, suggestStart, taskStatus, tasksInRange, tasksOn, toDateKey, uid, weekDays,
 } from './core.js';
 import { inferCategory, parseDateText, parseQuickAdd } from './nlp.js';
@@ -19,6 +19,18 @@ function resolveTime(value, label) {
 }
 
 /**
+ * 解析一句话任务（页面、CLI、MCP 共用）：没写日期落在 baseDate（默认今天），
+ * 没写时间就接在那天已有任务之后（今天则不早于现在）。
+ */
+export function parseTaskText(tasks, text, { now = new Date(), baseDate } = {}) {
+  return parseQuickAdd(text, {
+    now,
+    baseDate: baseDate ?? toDateKey(now),
+    startFor: (d) => suggestStart(tasksOn(tasks, d), d, now),
+  });
+}
+
+/**
  * 新建一个任务。input 二选一：
  *   { text: '明天上午10点 和产品开会 1小时 #工作' }                       一句话
  *   { title, date?, start?, end?, duration_minutes?, category?, note? }  结构化
@@ -28,16 +40,15 @@ export function addTask(tasks, input = {}, now = new Date()) {
   const today = toDateKey(now);
   const date = resolveDate(input.date, now);
   if (date?.error) return date;
-  const startFor = (d) => suggestStart(tasksOn(tasks, d), d, now);
   let draft;
   if (input.text) {
-    const r = parseQuickAdd(input.text, { now, baseDate: date ?? today, startFor });
+    const r = parseTaskText(tasks, input.text, { now, baseDate: date ?? today });
     if (r.error) return r;
     draft = { title: r.title, date: date ?? r.date, start: r.start, end: r.end, category: r.category };
   } else {
     if (!String(input.title ?? '').trim()) return fail('需要 text（一句话）或 title');
     const d = date ?? today;
-    draft = { title: String(input.title).trim(), date: d, start: startFor(d), end: null, category: '' };
+    draft = { title: String(input.title).trim(), date: d, start: suggestStart(tasksOn(tasks, d), d, now), end: null, category: '' };
   }
   const start = resolveTime(input.start, '开始时间');
   if (start?.error) return start;
@@ -48,7 +59,7 @@ export function addTask(tasks, input = {}, now = new Date()) {
   if (start != null) draft.start = start;
   if (end != null) draft.end = end;
   else if (Number.isFinite(dur) && dur > 0) draft.end = draft.start + Math.round(dur);
-  else draft.end = draft.start + (parsedDur ?? 60);
+  else draft.end = draft.start + (parsedDur ?? DEFAULT_DURATION);
   draft.end = Math.min(draft.end, DAY_MIN);
   if (draft.end <= draft.start) return fail('结束时间要晚于开始时间');
   if (input.category != null) draft.category = String(input.category);
@@ -181,7 +192,7 @@ export function listTasks(tasks, { date, from, to, week, includeDone = true } = 
   return { tasks: out, from: lo, to: hi };
 }
 
-export const shortId = (t) => t.id.slice(0, 8);
+const shortId = (t) => t.id.slice(0, 8);
 
 export function formatTask(t, now = new Date()) {
   const status = STATUS_LABEL[taskStatus(t, now)];

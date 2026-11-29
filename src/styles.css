@@ -73,7 +73,6 @@ body {
 .native body { -webkit-user-select: none; user-select: none; cursor: default; }
 .native input, .native textarea { -webkit-user-select: text; user-select: text; }
 [hidden] { display: none !important; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button {
   border: 1px solid var(--line);
@@ -309,9 +308,8 @@ input:focus, textarea:focus { outline: none; border-color: var(--accent); box-sh
   position: relative;
   transition: background .15s, border-color .15s;
 }
-.todo:hover .ck { border-color: var(--ok); }
-.ck.on { background: var(--ok); border-color: var(--ok); }
-.ck.on::after {
+.ck.is-on { background: var(--ok); border-color: var(--ok); }
+.ck.is-on::after {
   content: "";
   position: absolute;
   left: 4.5px;
@@ -328,17 +326,6 @@ input:focus, textarea:focus { outline: none; border-color: var(--accent); box-sh
 .clash { color: var(--warn); }
 .cat { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 .is-done .cat { opacity: .4; }
-.g-edit {
-  flex: none;
-  border: 0;
-  background: none;
-  padding: 2px 6px;
-  color: var(--muted);
-  border-radius: 6px;
-  opacity: 0;
-}
-.g-row:hover .g-edit, .g-edit:focus-visible { opacity: 1; }
-.g-edit:hover { color: var(--accent); background: var(--surface-2) !important; }
 .g-row:hover .g-label, .g-row.hl .g-label { background: var(--hover); }
 
 /* 表头 */
@@ -347,15 +334,6 @@ input:focus, textarea:focus { outline: none; border-color: var(--accent); box-sh
 .g-sum { gap: 8px; font-size: 12.5px; }
 .g-sum span { font-weight: 600; }
 .g-sum small { color: var(--muted); font-size: 12px; }
-.g-sum .progress {
-  position: absolute;
-  left: 16px;
-  right: 12px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 1px;
-  background: linear-gradient(to right, var(--ok) var(--pct), var(--grid) var(--pct));
-}
 .g-axis { position: relative; flex: 1; height: 34px; cursor: ew-resize; }
 .g-axis:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .tick {
@@ -698,3 +676,4 @@ dialog { overflow: visible; }
 .now-pill.at-start { transform: translateX(-2px); }
 .now-pill.at-end { transform: translateX(calc(-100% + 2px)); }
 .selbar kbd { font: inherit; font-size: 11px; opacity: .7; margin-left: 4px; }
+.no-transition *, .no-transition *::before, .no-transition *::after { transition: none !important; }

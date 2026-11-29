@@ -242,15 +242,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             item("关闭窗口", #selector(NSWindow.performClose(_:)), "w"),
         ])
         add("编辑", [
-            item("撤销", Selector(("undo:")), "z"),
+            // ⌘Z 统一交给页面：输入框里撤销文字，其它时候撤销任务改动
+            item("撤销", #selector(js(_:)), "z", js: "smartUndo()"),
             item("重做", Selector(("redo:")), "z", [.command, .shift]),
             .separator(),
             item("剪切", #selector(NSText.cut(_:)), "x"),
             item("拷贝", #selector(NSText.copy(_:)), "c"),
             item("粘贴", #selector(NSText.paste(_:)), "v"),
             item("全选", #selector(NSText.selectAll(_:)), "a"),
-            .separator(),
-            item("撤销上一步任务改动", #selector(js(_:)), "z", [.command, .option], js: "undo()"),
         ])
         let reload = item("重新载入", #selector(reloadPage(_:)), "r")
         reload.target = self

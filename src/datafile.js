@@ -45,7 +45,7 @@ function lock(file) {
   }
 }
 
-export function writeState(file, state) {
+function writeState(file, state) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, serializeState(state));

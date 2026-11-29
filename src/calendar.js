@@ -7,11 +7,17 @@ let current = null; // { el, anchor }
 
 export const calendarOpen = () => Boolean(current);
 
+// 点月历和触发按钮以外的地方就收起（只在月历开着时监听）
+function onOutside(e) {
+  if (current && !current.el.contains(e.target) && !current.anchor.contains(e.target)) closeCalendar();
+}
+
 export function closeCalendar() {
   if (!current) return;
-  current.anchor?.setAttribute('aria-expanded', 'false');
+  current.anchor.setAttribute('aria-expanded', 'false');
   current.el.remove();
   current = null;
+  document.removeEventListener('pointerdown', onOutside, true);
 }
 
 /**
@@ -63,9 +69,5 @@ export function toggleCalendar(host, anchor, { value, onPick, marks = () => fals
   host.append(el);
   anchor.setAttribute('aria-expanded', 'true');
   current = { el, anchor };
+  document.addEventListener('pointerdown', onOutside, true);
 }
-
-// 点日历和触发按钮以外的地方就收起
-document.addEventListener('pointerdown', (e) => {
-  if (current && !current.el.contains(e.target) && !current.anchor.contains(e.target)) closeCalendar();
-}, true);
