@@ -1,18 +1,44 @@
 import { h } from './dom.js';
 import { createStore } from './store.js';
-import { renderDay, renderWeek, barGeometry, barText, captionGeometry, captionText } from './gantt.js';
+import { parseQuickAdd } from './nlp.js';
+import { renderDay, renderWeek, barGeometry, captionGeometry, captionText, fillBarText } from './gantt.js';
 import {
   DAY_MIN, STATUS_LABEL, addDays, dateLabel, findConflicts, formatDuration, formatHM, isValidDateKey,
-  mergeTasks, minutesOf, moveRange, normalizeTask, parseHM, parseQuickAdd, parseState, postponeUnfinished,
+  mergeTasks, minutesOf, moveRange, normalizeTask, parseHM, parseState, postponeUnfinished,
   rangeFromDrag, resizeEnd, resizeStart, serializeState, suggestStart, summarize, taskStatus, tasksOn, toDateKey,
   uid, viewWindow, weekDays,
 } from './core.js';
 
 const $ = (id) => document.getElementById(id);
-const store = createStore();
+
+// ---------- 宿主：Mac App 里数据走原生桥写文件，浏览器里用 localStorage ----------
+
+const native = window.__TODO_GANTT_NATIVE__ && window.webkit?.messageHandlers?.store ? window.__TODO_GANTT_NATIVE__ : null;
+const post = (name, body) => window.webkit?.messageHandlers?.[name]?.postMessage(body);
+
+function pickStorage() {
+  if (native) {
+    return {
+      getItem: () => native.initial ?? null,
+      setItem: (_k, v) => {
+        native.initial = v;
+        post('store', v);
+      },
+    };
+  }
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+if (native) document.documentElement.classList.add('native');
+const store = createStore(pickStorage());
 let selected = toDateKey(new Date());
 let drag = null;
 let editingId = null;
+let lastPlace = '';
 
 // ---------- 渲染 ----------
 
@@ -23,11 +49,15 @@ function applyTheme() {
   $('themeBtn').textContent = { system: '主题：跟随', light: '主题：浅', dark: '主题：深' }[theme];
 }
 
-/** 横轴窗口；看的是今天时把「现在」也框进去，红线才看得见 */
+/** 横轴窗口：默认 8–21 点，扩到能装下所有任务；「现在」离得不远（3 小时内）时也框进去，半夜就不硬拉长 */
 function windowFor(tasks, includesToday, now) {
   if (store.state.settings.fullDay) return [0, DAY_MIN];
-  const nowItem = includesToday ? [{ start: minutesOf(now), end: Math.min(DAY_MIN, minutesOf(now) + 1) }] : [];
-  return viewWindow([...tasks, ...nowItem]);
+  const win = viewWindow(tasks, [8 * 60, 21 * 60]);
+  const n = minutesOf(now);
+  if (includesToday && n >= win[0] - 180 && n <= win[1] + 180) {
+    return viewWindow([...tasks, { start: n, end: Math.min(DAY_MIN, n + 1) }], win);
+  }
+  return win;
 }
 
 function render() {
@@ -44,7 +74,7 @@ function render() {
   $('datePick').value = selected;
   const days = weekDays(selected);
   $('rangeLabel').textContent = isWeek ? `${dateLabel(days[0]).split(' ')[0]} – ${dateLabel(days[6]).split(' ')[0]}` : '';
-  $('dayTitle').textContent = `${dateLabel(selected)}${selected === toDateKey(now) ? ' · 今天' : ''}`;
+  $('dayTitle').textContent = `${dateLabel(selected)}${selected === today ? ' · 今天' : ''}`;
   $('undoBtn').disabled = !store.canUndo;
   applyTheme();
 
@@ -61,13 +91,52 @@ function render() {
     const win = windowFor(dayTasks, selected === today, now);
     chart.replaceChildren(renderDay({ date: selected, tasks: dayTasks, win, now, conflicts: findConflicts(dayTasks) }));
   }
+  markNarrow();
+
+  const place = `${settings.view}|${selected}|${settings.fullDay}`;
+  if (place !== lastPlace) {
+    lastPlace = place;
+    scrollToFocus(isWeek ? days.includes(today) : selected === today, dayTasks, now);
+  }
 
   const cats = [...new Set(tasks.map((t) => t.category).filter(Boolean))].sort();
   $('catList').replaceChildren(...cats.map((c) => h('option', { value: c })));
+  updatePreview();
 
   const banner = $('banner');
   banner.hidden = store.saveOk;
-  if (!store.saveOk) banner.textContent = '浏览器存储不可用：刷新页面后数据会丢失，请及时「导出」备份。';
+  if (!store.saveOk) banner.textContent = '数据没能保存：请及时「导出」备份。';
+}
+
+/** 条里放不下「标题 + 时间」就只放标题；标题也放不下，就把文字写到条外 */
+function markNarrow() {
+  const overflows = (bar) => {
+    const box = bar.querySelector('.bar-text');
+    const b = box?.querySelector('b');
+    return !box || box.scrollWidth > box.clientWidth + 1 || (b && b.scrollWidth > b.clientWidth + 1);
+  };
+  document.querySelectorAll('.gantt.day .g-bar:not(.ghost)').forEach((bar) => {
+    bar.classList.remove('narrow', 'no-time');
+    if (!overflows(bar)) return;
+    bar.classList.add('no-time');
+    if (overflows(bar) || bar.clientWidth < 44) bar.classList.add('narrow');
+  });
+}
+
+/** 换了日期 / 视图时，把「现在」或第一个任务滚到视野里 */
+function scrollToFocus(showNow, dayTasks, now) {
+  requestAnimationFrame(() => {
+    const wrap = document.querySelector('.chart-wrap');
+    const tr = document.querySelector('.gantt .g-track');
+    if (!wrap || !tr || wrap.scrollWidth <= wrap.clientWidth) return;
+    const lo = Number(tr.dataset.lo);
+    const hi = Number(tr.dataset.hi);
+    const n = minutesOf(now);
+    const focus = showNow && n >= lo && n <= hi ? n : dayTasks[0]?.start ?? lo;
+    const label = document.querySelector('.gantt .g-label').offsetWidth;
+    const x = ((focus - lo) / (hi - lo)) * tr.offsetWidth;
+    wrap.scrollLeft = Math.max(0, x - (wrap.clientWidth - label) * 0.25);
+  });
 }
 
 function renderStats(dayTasks) {
@@ -86,7 +155,7 @@ function renderStats(dayTasks) {
 function renderList(dayTasks, now) {
   const list = $('list');
   if (!dayTasks.length) {
-    list.replaceChildren(h('li', { class: 'empty' }, '这一天还没有安排。在上面输入一句话，或在右侧甘特图空白处拖动来新建。'));
+    list.replaceChildren(h('li', { class: 'empty' }, '这一天还没有安排。在上面说一句话，或在右侧甘特图里拖出一个时间段。'));
     return;
   }
   const conflicts = findConflicts(dayTasks);
@@ -106,6 +175,61 @@ function renderList(dayTasks, now) {
       h('span', { class: `badge s-${status}` }, STATUS_LABEL[status]));
   }));
 }
+
+// ---------- 一句话添加：边输边预览 ----------
+
+const quickInput = $('quickInput');
+
+function parseQuick() {
+  return parseQuickAdd(quickInput.value, {
+    now: new Date(),
+    baseDate: selected,
+    startFor: (d) => suggestStart(tasksOn(store.state.tasks, d), d),
+  });
+}
+
+function updatePreview() {
+  const box = $('quickPreview');
+  if (!quickInput.value.trim()) {
+    box.hidden = true;
+    $('quickHint').hidden = false;
+    return;
+  }
+  const r = parseQuick();
+  box.hidden = false;
+  $('quickHint').hidden = true;
+  if (r.error) {
+    box.className = 'preview bad';
+    box.replaceChildren(r.error);
+    return;
+  }
+  box.className = 'preview';
+  box.replaceChildren(
+    h('span', { class: `pv${r.date !== selected ? ' pv-hot' : ''}` }, h('i', {}, '日期'), dateLabel(r.date)),
+    h('span', { class: `pv${r.timeGiven ? '' : ' pv-soft'}` }, h('i', {}, '时间'),
+      `${formatHM(r.start)}–${formatHM(r.end)}（${formatDuration(r.end - r.start)}）${r.timeGiven ? '' : ' · 自动排'}`),
+    h('span', { class: 'pv' }, h('i', {}, '事项'), r.title),
+    h('span', { class: `pv${r.categoryInferred ? ' pv-soft' : ''}` }, h('i', {}, '分类'),
+      r.category ? `${r.category}${r.categoryInferred ? ' · 猜的' : ''}` : '未分类'),
+  );
+}
+quickInput.addEventListener('input', updatePreview);
+
+$('quickForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const r = parseQuick();
+  if (r.error) {
+    updatePreview();
+    return;
+  }
+  const { title, date, start, end, category } = r;
+  store.add(normalizeTask({ id: uid(), title, date, start, end, category, createdAt: Date.now() }));
+  quickInput.value = '';
+  updatePreview();
+  if (date !== selected) {
+    toast(`已添加到 ${dateLabel(date)} ${formatHM(start)}`, '去看看', () => { selected = date; render(); });
+  }
+});
 
 // ---------- 编辑弹窗 ----------
 
@@ -218,8 +342,7 @@ chart.addEventListener('pointerdown', (e) => {
     barEl.classList.add('dragging');
   } else {
     const ghost = h('div', { class: 'g-bar ghost', style: { '--lane': 0 } }, h('span', { class: 'bar-text' }));
-    const a = minuteAt(e.clientX);
-    drag = { kind: 'new', date: tr.dataset.date, x0: e.clientX, minuteAt, win, a, ghost, track: tr, moved: false };
+    drag = { kind: 'new', date: tr.dataset.date, x0: e.clientX, minuteAt, win, a: minuteAt(e.clientX), ghost, track: tr, moved: false };
   }
   chart.setPointerCapture(e.pointerId);
   e.preventDefault();
@@ -238,15 +361,16 @@ chart.addEventListener('pointermove', (e) => {
         : resizeEnd(start, end, end + delta);
     Object.assign(drag.el.style, barGeometry(drag.win, drag.cur.start, drag.cur.end));
     const moved = { ...drag.task, ...drag.cur };
+    const inDay = Boolean(drag.el.closest('.gantt.day'));
+    fillBarText(drag.el.querySelector('.bar-text'), moved, inDay);
     const cap = drag.el.parentElement.querySelector('.g-cap');
     if (cap) {
       const g = captionGeometry(drag.win, moved.start, moved.end);
       Object.assign(cap.style, g.style);
       cap.classList.toggle('flip', g.flip);
       cap.textContent = captionText(moved);
-    } else {
-      drag.el.querySelector('.bar-text').textContent = barText(moved);
     }
+    markNarrow();
   } else {
     const r = rangeFromDrag(drag.a, drag.minuteAt(e.clientX));
     drag.cur = r;
@@ -288,30 +412,16 @@ for (const root of [chart, $('list')]) {
 // ---------- 顶栏与面板 ----------
 
 const step = () => (store.state.settings.view === 'week' ? 7 : 1);
-$('prevBtn').addEventListener('click', () => { selected = addDays(selected, -step()); render(); });
-$('nextBtn').addEventListener('click', () => { selected = addDays(selected, step()); render(); });
-$('todayBtn').addEventListener('click', () => { selected = toDateKey(new Date()); render(); });
-$('datePick').addEventListener('change', (e) => { if (isValidDateKey(e.target.value)) { selected = e.target.value; render(); } });
+const goTo = (d) => { selected = d; render(); };
+$('prevBtn').addEventListener('click', () => goTo(addDays(selected, -step())));
+$('nextBtn').addEventListener('click', () => goTo(addDays(selected, step())));
+$('todayBtn').addEventListener('click', () => goTo(toDateKey(new Date())));
+$('datePick').addEventListener('change', (e) => { if (isValidDateKey(e.target.value)) goTo(e.target.value); });
 document.querySelectorAll('.seg [data-view]').forEach((b) => b.addEventListener('click', () => store.setSettings({ view: b.dataset.view })));
 $('fullDayBtn').addEventListener('click', () => store.setSettings({ fullDay: !store.state.settings.fullDay }));
 $('themeBtn').addEventListener('click', () => {
   const order = ['system', 'light', 'dark'];
   store.setSettings({ theme: order[(order.indexOf(store.state.settings.theme) + 1) % 3] });
-});
-
-$('quickForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const input = $('quickInput');
-  const r = parseQuickAdd(input.value, suggestStart(tasksOn(store.state.tasks, selected), selected));
-  const hint = $('quickHint');
-  if (r.error) {
-    hint.textContent = r.error;
-    hint.classList.add('bad');
-    return;
-  }
-  hint.classList.remove('bad');
-  store.add(normalizeTask({ ...r, id: uid(), date: selected, createdAt: Date.now() }));
-  input.value = '';
 });
 
 $('postponeBtn').addEventListener('click', () => {
@@ -320,17 +430,23 @@ $('postponeBtn').addEventListener('click', () => {
   store.commit(() => r.tasks);
   toast(`已把 ${r.moved} 项顺延到 ${dateLabel(addDays(selected, 1))}`, '撤销', () => store.undo());
 });
-$('undoBtn').addEventListener('click', () => { if (store.undo()) toast('已撤销'); });
+const undo = () => { if (store.undo()) toast('已撤销'); };
+$('undoBtn').addEventListener('click', undo);
 
-$('exportBtn').addEventListener('click', () => {
-  const blob = new Blob([serializeState(store.state)], { type: 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: `todo-gantt-${selected.replaceAll('-', '')}.json` });
+function exportData() {
+  const name = `todo-gantt-${toDateKey(new Date()).replaceAll('-', '')}.json`;
+  const content = serializeState(store.state);
+  if (native) return post('exportFile', { name, content });
+  const blob = new Blob([content], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: name });
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-});
-$('importBtn').addEventListener('click', () => $('importFile').click());
+}
+const importData = () => $('importFile').click();
+$('exportBtn').addEventListener('click', exportData);
+$('importBtn').addEventListener('click', importData);
 $('importFile').addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
   e.target.value = '';
@@ -345,12 +461,12 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !typing && !editor.open) {
     e.preventDefault();
-    if (store.undo()) toast('已撤销');
+    undo();
     return;
   }
   if (typing || editor.open || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === 'n') { e.preventDefault(); $('quickInput').focus(); }
+  if (k === 'n') { e.preventDefault(); quickInput.focus(); }
   else if (k === 'arrowleft') $('prevBtn').click();
   else if (k === 'arrowright') $('nextBtn').click();
   else if (k === 't') $('todayBtn').click();
@@ -361,6 +477,19 @@ document.addEventListener('keydown', (e) => {
 store.subscribe(() => { if (!drag) render(); });
 setInterval(() => { if (!drag) render(); }, 30_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !drag) render(); });
+if ('ResizeObserver' in window) new ResizeObserver(() => { if (!drag) markNarrow(); }).observe($('chart'));
+
+// 给 Mac App 菜单调用
+window.todoApp = {
+  newTask: () => { if (!editor.open) { quickInput.focus(); quickInput.select(); } },
+  undo,
+  setView: (view) => store.setSettings({ view }),
+  today: () => goTo(toDateKey(new Date())),
+  prev: () => $('prevBtn').click(),
+  next: () => $('nextBtn').click(),
+  exportData,
+  importData,
+};
 
 // 调试 / 截图用：?demo 载入一组示例（仅当当天为空）
 if (new URLSearchParams(location.search).has('demo') && !tasksOn(store.state.tasks, selected).length) {
@@ -374,3 +503,4 @@ if (new URLSearchParams(location.search).has('demo') && !tasksOn(store.state.tas
 }
 
 render();
+post('ready', 'ok');

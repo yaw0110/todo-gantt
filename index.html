@@ -37,10 +37,11 @@
     <aside class="panel">
       <h1 id="dayTitle" class="day-title"></h1>
       <form id="quickForm" class="quick" autocomplete="off">
-        <input id="quickInput" placeholder="9:00-10:30 写周报 #工作" aria-label="快速添加">
+        <input id="quickInput" placeholder="明天上午10点 和产品开会 1小时" aria-label="一句话添加">
         <button type="submit" class="primary">添加</button>
       </form>
-      <p id="quickHint" class="hint">一句话添加：时间段 + 事情 + #分类，如「下午3-5点 评审」「14:00 健身 45m」。按 N 聚焦。</p>
+      <div id="quickPreview" class="preview" hidden></div>
+      <p id="quickHint" class="hint">直接说：「周三下午3-5点 评审」「晚上八点到十点 看书」「半小时后 打电话」「读书 1.5h #学习」。输入时下方会显示识别结果，回车添加。按 N 聚焦。</p>
       <div id="stats" class="stats"></div>
       <ul id="list" class="list"></ul>
       <div class="panel-actions">

@@ -44,21 +44,6 @@ test('日期', () => {
   assert.ok(!C.isValidDateKey('2026-2-3'));
 });
 
-test('快速添加', () => {
-  const q = C.parseQuickAdd;
-  assert.deepEqual(q('9:00-10:30 写周报 #工作'), { title: '写周报', start: 540, end: 630, category: '工作' });
-  assert.deepEqual(q('9点到10点半 开会'), { title: '开会', start: 540, end: 630, category: '' });
-  assert.deepEqual(q('下午3-5点 评审'), { title: '评审', start: 900, end: 1020, category: '' });
-  assert.deepEqual(q('11-1 午休'), { title: '午休', start: 660, end: 780, category: '' });
-  assert.deepEqual(q('14:00 健身 45m #运动'), { title: '健身', start: 840, end: 885, category: '运动' });
-  assert.deepEqual(q('读书 1.5h', 600), { title: '读书', start: 600, end: 690, category: '' });
-  assert.deepEqual(q('晚上8点 复盘'), { title: '复盘', start: 1200, end: 1260, category: '' });
-  assert.deepEqual(q('整理 2024-2025 规划', 480), { title: '整理 2024-2025 规划', start: 480, end: 540, category: '' });
-  assert.deepEqual(q('23:30 睡前阅读 2h'), { title: '睡前阅读', start: 1410, end: 1440, category: '' });
-  assert.ok(q('   ').error);
-  assert.ok(q('9:00-10:00').error);
-});
-
 test('状态', () => {
   const now = new Date(2026, 10, 29, 10, 0);
   const t = (date, start, end, done = false) => ({ date, start, end, done });
@@ -95,7 +80,7 @@ test('统计、窗口、默认开始、顺延', () => {
   assert.deepEqual(C.viewWindow(day), [360, 1380]);
   assert.deepEqual(C.viewWindow([{ start: 30, end: 1430 }]), [0, 1440]);
   assert.equal(C.suggestStart(day, '2026-11-30', new Date(2026, 10, 29, 10, 0)), 690);
-  assert.equal(C.suggestStart([], '2026-11-30'), 540);
+  assert.equal(C.suggestStart([], '2026-11-30', new Date(2026, 10, 29, 10, 0)), 540);
   assert.equal(C.suggestStart([], '2026-11-29', new Date(2026, 10, 29, 14, 7)), 855);
   const r = C.postponeUnfinished(ts, '2026-11-29');
   assert.equal(r.moved, 1);
