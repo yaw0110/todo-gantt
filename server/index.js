@@ -228,5 +228,10 @@ export function startServer({ env = process.env, port = Number(env.PORT || 8080)
     else if (tokenFile) log(`访问口令存在 ${tokenFile}`);
   });
   server.on('close', () => watcher.close());
+  server.on('error', (e) => {
+    log(e.code === 'EADDRINUSE' ? `端口 ${port} 已被占用：换一个端口（--port 或环境变量 PORT）再启动。` : `服务启动失败：${e.message}`);
+    watcher.close();
+    if (!env.TODO_GANTT_NO_EXIT) process.exit(1);
+  });
   return server;
 }

@@ -40,7 +40,7 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
 
 // ---------- App ----------
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
     var window: NSWindow!
     var webView: WKWebView!
     /// 最近一次由 App 自己写入 / 读到的内容；目录变化时内容不同才算外部（CLI / agent）改动
@@ -54,6 +54,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         return base.appendingPathComponent("TodoGantt", isDirectory: true)
     }()
     var dataURL: URL { dataDir.appendingPathComponent("data.json") }
+
+    /// 服务模式：连接的「时段待办服务」地址（菜单「文件 → 连接服务器…」设置）；nil = 用本机数据
+    var serverURL: URL? {
+        if let s = env["TODO_GANTT_SERVER"] { return URL(string: s) }
+        return UserDefaults.standard.url(forKey: "serverURL")
+    }
 
     var webRoot: URL {
         if let dir = env["TODO_GANTT_WEB_ROOT"] { return URL(fileURLWithPath: dir, isDirectory: true) }
@@ -72,13 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BundleSchemeHandler(root: webRoot), forURLScheme: scheme)
-        config.websiteDataStore = .nonPersistent()
-        let savedText = try? String(contentsOf: dataURL, encoding: .utf8)
-        lastSeen = savedText
-        let saved = savedText.map(jsString) ?? "null"
-        let boot = "window.__TODO_GANTT_NATIVE__ = { initial: \(saved), platform: 'macos' };"
+        config.websiteDataStore = .default() // 服务模式的登录 cookie 要留着
         let ucc = config.userContentController
-        ucc.addUserScript(WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         for name in ["store", "exportFile", "ready"] { ucc.add(self, name: name) }
 
         webView = WKWebView(frame: .zero, configuration: config)
@@ -99,10 +100,93 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if zoom > 0 { webView.pageZoom = zoom }
         window.makeKeyAndOrderFront(nil)
 
-        watchDataDir()
-        let query = env["TODO_GANTT_QUERY"] ?? ""
-        webView.load(URLRequest(url: URL(string: "\(scheme)://app/index.html\(query)")!))
+        loadContent(token: env["TODO_GANTT_SERVER_TOKEN"])
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // ---------- 本机模式 / 服务模式 ----------
+
+    /// 每次载入 / 重新载入本机页面前，把「当前」文件内容注入页面（不能在启动时固定，否则 ⌘R 后页面拿到旧数据）
+    func prepareLocalBoot() {
+        let ucc = webView.configuration.userContentController
+        ucc.removeAllUserScripts()
+        let text = try? String(contentsOf: dataURL, encoding: .utf8)
+        lastSeen = text
+        let saved = text.map(jsString) ?? "null"
+        // 只给本机页面（todogantt://）注入；服务模式的页面拿不到本机数据
+        let boot = "if (location.protocol === '\(scheme):') window.__TODO_GANTT_NATIVE__ = { initial: \(saved), platform: 'macos' };"
+        ucc.addUserScript(WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    /// 按当前模式载入页面；token 非空时先用它登录服务（之后靠 cookie）
+    func loadContent(token: String? = nil) {
+        if let server = serverURL {
+            dirWatcher?.cancel()
+            dirWatcher = nil
+            webView.configuration.userContentController.removeAllUserScripts()
+            window.title = "时段待办 · \(server.host ?? server.absoluteString)"
+            if let token, !token.isEmpty {
+                var req = URLRequest(url: server.appendingPathComponent("login"))
+                req.httpMethod = "POST"
+                req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+                let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+                req.httpBody = "token=\(token.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")".data(using: .utf8)
+                webView.load(req)
+            } else {
+                webView.load(URLRequest(url: server))
+            }
+        } else {
+            window.title = "时段待办"
+            if dirWatcher == nil { watchDataDir() }
+            prepareLocalBoot()
+            let query = env["TODO_GANTT_QUERY"] ?? ""
+            webView.load(URLRequest(url: URL(string: "\(scheme)://app/index.html\(query)")!))
+        }
+    }
+
+    func reloadContent() {
+        if serverURL == nil { prepareLocalBoot() }
+        webView.reload()
+    }
+
+    @objc func connectServer(_ sender: Any?) {
+        let alert = NSAlert()
+        alert.messageText = "连接时段待办服务"
+        alert.informativeText = "填服务地址（例如 http://192.168.1.10:8080）和访问口令。连上后这台 Mac 和 Windows、浏览器、agent 用同一份数据；本机数据保留不动，随时可以切回。"
+        let box = NSStackView(frame: NSRect(x: 0, y: 0, width: 320, height: 56))
+        box.orientation = .vertical
+        box.spacing = 8
+        let urlField = NSTextField(string: serverURL?.absoluteString ?? "http://")
+        let tokenField = NSSecureTextField(string: "")
+        tokenField.placeholderString = "访问口令（TODO_GANTT_TOKEN）"
+        [urlField, tokenField].forEach { $0.widthAnchor.constraint(equalToConstant: 320).isActive = true; box.addArrangedSubview($0) }
+        alert.accessoryView = box
+        alert.addButton(withTitle: "连接")
+        alert.addButton(withTitle: "取消")
+        alert.window.initialFirstResponder = urlField
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        var text = urlField.stringValue.trimmingCharacters(in: .whitespaces)
+        if !text.hasSuffix("/") { text += "/" }
+        guard let url = URL(string: text), ["http", "https"].contains(url.scheme ?? ""), url.host != nil else {
+            let bad = NSAlert()
+            bad.messageText = "地址不对"
+            bad.informativeText = "要以 http:// 或 https:// 开头。"
+            bad.runModal()
+            return
+        }
+        UserDefaults.standard.set(url, forKey: "serverURL")
+        loadContent(token: tokenField.stringValue)
+    }
+
+    @objc func useLocalData(_ sender: Any?) {
+        UserDefaults.standard.removeObject(forKey: "serverURL")
+        loadContent()
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(useLocalData(_:)) { item.state = serverURL == nil ? .on : .off }
+        if item.action == #selector(openDataFolder(_:)) { return serverURL == nil }
+        return true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -111,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
         switch message.name {
         case "store":
-            guard let text = message.body as? String else { return }
+            guard serverURL == nil, let text = message.body as? String else { return }
             save(text)
         case "exportFile":
             guard let body = message.body as? [String: Any], let name = body["name"] as? String,
@@ -217,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     func reloadIfExternal() {
-        guard let text = try? String(contentsOf: dataURL, encoding: .utf8), text != lastSeen else { return }
+        guard serverURL == nil, let text = try? String(contentsOf: dataURL, encoding: .utf8), text != lastSeen else { return }
         let base = lastSeen
         lastSeen = text
         webView.evaluateJavaScript("window.todoApp && window.todoApp.externalUpdate(\(jsString(text)), \(base.map(jsString) ?? "null"))")
@@ -236,16 +320,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // 外部链接交给系统浏览器
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if let url = action.request.url, url.scheme != scheme {
-            if ["http", "https", "mailto"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
-            decisionHandler(.cancel)
-            return
-        }
-        decisionHandler(.allow)
+        guard let url = action.request.url else { return decisionHandler(.cancel) }
+        let sameServer = serverURL.map { $0.scheme == url.scheme && $0.host == url.host && $0.port == url.port } ?? false
+        if url.scheme == scheme || sameServer || url.scheme == "about" || url.scheme == "blob" { return decisionHandler(.allow) }
+        if ["http", "https", "mailto"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
+        decisionHandler(.cancel)
     }
 
     // 网页进程崩了就重载
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reloadContent() }
+
+    // 服务连不上时给个说明，而不是白屏
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard let server = serverURL else { return }
+        let html = """
+        <meta charset="utf-8"><body style="font:14px -apple-system,sans-serif;display:grid;place-items:center;height:90vh;color:#555">
+        <div style="max-width:420px;line-height:1.6"><h3>连不上时段待办服务</h3><p>\(server.absoluteString)</p>
+        <p>\(error.localizedDescription)</p><p>确认服务在运行、地址正确后按 ⌘R 重试，或在菜单「文件」里切回本机数据。</p></div>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
 
     // ---------- 菜单 ----------
 
@@ -254,7 +348,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         webView.evaluateJavaScript("window.todoApp && window.todoApp.\(code)")
     }
 
-    @objc func reloadPage(_ sender: Any?) { webView.reload() }
+    @objc func reloadPage(_ sender: Any?) {
+        if serverURL != nil, webView.url?.scheme != "http", webView.url?.scheme != "https" { loadContent() } else { reloadContent() }
+    }
 
     // 界面缩放（⌘= / ⌘- / ⌘0），记住上次的比例
     func setZoom(_ z: CGFloat) {
@@ -294,12 +390,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         ])
         let dataFolder = item("在访达中显示数据文件", #selector(openDataFolder(_:)))
         dataFolder.target = self
+        let connect = item("连接服务器…", #selector(connectServer(_:)))
+        let local = item("使用本机数据", #selector(useLocalData(_:)))
+        [connect, local].forEach { $0.target = self }
         add("文件", [
             item("新建任务", #selector(js(_:)), "n", js: "newTask()"),
             .separator(),
             item("导入…", #selector(js(_:)), "o", js: "importData()"),
             item("导出…", #selector(js(_:)), "e", js: "exportData()"),
             dataFolder,
+            .separator(),
+            connect,
+            local,
             .separator(),
             item("关闭窗口", #selector(NSWindow.performClose(_:)), "w"),
         ])

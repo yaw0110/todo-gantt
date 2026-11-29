@@ -1,7 +1,10 @@
 # 时段待办（todo-gantt）
 
-按**时间段**安排每天要做的事，用**甘特图**看清一天 / 一周里每个时段在做什么。
-Mac 原生 App（Swift 外壳 + 包内页面），零 npm 依赖；数据存在本机文件里，agent 可以通过 CLI / MCP 直接读写。
+按**时间段**安排每天要做的事，用**甘特图**看清一天 / 一周里每个时段在做什么，用**报表**复盘时间花在哪。
+零 npm 依赖。两种用法：
+
+- **单机**：Mac 原生 App，数据在本机文件里，本机 agent 通过 CLI / MCP 直接读写。
+- **多端**：用 Docker 跑「时段待办服务」，Mac App、Windows、浏览器 / 手机、远程 agent 连同一份数据，实时同步。
 
 ## 安装与运行
 
@@ -13,6 +16,29 @@ npm run cli:install      # 可选：把 CLI 链接到 ~/.local/bin/todo-gantt
 ```
 
 `npm run mac` 只生成 `dist/时段待办.app` 不安装。默认窗口 1120×720，可拖小到 680×460。
+
+### Docker 部署（多端同步）
+
+```sh
+cp .env.example .env          # 改 TODO_GANTT_TOKEN（访问口令）；拉不到 Docker Hub 时打开 NODE_IMAGE 那行用国内镜像站
+docker compose up -d --build
+docker compose logs todo-gantt   # 没设口令时，这里会打印自动生成的口令
+```
+
+数据在卷 `todo-gantt-data`（容器内 `/data`）：`data.json`、agent 写入前的快照 `backups/`、自动生成的口令 `server-token`。
+镜像基于 node:22-alpine，以非 root 运行，带健康检查；时区默认 Asia/Shanghai（「今天」「已过时」和报表按它算，`TZ` 可改）。
+不用 Docker 也行：`todo-gantt serve --port 8080`。
+
+### 各端连接
+
+| 端 | 怎么连 |
+|---|---|
+| 浏览器 / 手机 | 打开 `http://<服务地址>:8080`，输入口令 |
+| Windows / Mac 安装为应用 | Edge / Chrome 打开服务地址 → 地址栏「安装」（PWA，需要 HTTPS 或 localhost）；局域网纯 http 时用「更多工具 → 创建快捷方式 → 在窗口中打开」，同样是独立窗口 |
+| Mac App | 菜单「文件 → 连接服务器…」填地址和口令；「文件 → 使用本机数据」切回（本机数据一直保留） |
+| 远程 agent | MCP：`http(s)://<服务地址>/mcp`，请求头 `Authorization: Bearer <口令>`；或 REST：`/api/tasks`、`/api/report` |
+
+想在公网用，请放在 HTTPS 反向代理后面（如 Caddy / Nginx / Tailscale），口令换成足够长的随机串。
 
 ## 用法
 
@@ -28,6 +54,7 @@ npm run cli:install      # 可选：把 CLI 链接到 ~/.local/bin/todo-gantt
 - **甘特图**：拖条平移，拖两端改时长（15 分钟吸附），点条编辑；在空白处拖出一段 = 新建这个时段的任务。横轴默认 9:00–22:00，有更早 / 更晚的任务自动扩展；看今天时红线标出现在。
 - **框选批量操作**：在甘特图顶部的时间刻度上按住拖动，框出一个时段（周视图里是整周每天的这个时段），与之有交集的任务会被标出；**回车**（或 Delete）删除，Esc 取消，也可点「标为完成」。
 - **周视图**：一天一行，同一天重叠的任务自动分泳道；点左侧某天进入那天的日视图。
+- **报表**（顶栏「报表」，或按 R / ⌘3）：本周 / 本月 / 近 7 天 / 近 30 天；完成率（与上期对比）、计划与完成时长、过时未完成；中文结论；按分类的时间分布与完成率；App 手动建 vs agent 写入的对比；每日趋势（点某天进入那天）；24 小时时段分布；过时清单。「复制 Markdown」可直接贴给 agent 或写周报。
 - **⋯ 菜单**：配色（莫兰迪 / 清新 / 鲜明；工作、学习、运动、生活颜色固定）、主题（跟随系统 / 浅色 / 深色）、显示全天 0–24 点、未完成的顺延到明天、撤销、导入 / 导出 JSON。
 - **日期**：点日期标题弹出月历（有任务的日子带点）。
 - **撤销**：删除、拖动、顺延、导入、外部写入都能撤销。
@@ -37,7 +64,7 @@ npm run cli:install      # 可选：把 CLI 链接到 ~/.local/bin/todo-gantt
 | 键 | 作用 |
 |---|---|
 | ⌘N / N | 聚焦一句话输入框 |
-| ⌘1 / ⌘2，D / W | 日视图 / 周视图 |
+| ⌘1 / ⌘2 / ⌘3，D / W / R | 日视图 / 周视图 / 报表 |
 | ⌘T / T | 回到今天 |
 | ⌘[ ⌘]，← → | 上一天 / 下一天（周视图里按周） |
 | ⌘Z | 撤销（在输入框里撤销文字，其它时候撤销任务改动）；⇧⌘Z 重做文字 |
@@ -65,16 +92,18 @@ todo-gantt rm --date 今天 --start 9:00 --end 12:00 [--week] [--dry-run]    # �
 todo-gantt rm --date 明天 --whole-day [--dry-run]                          # 删整天
 todo-gantt rm --ids a1b2,c3d4,写周报 [--dry-run]                           # 按 id 批量删
 todo-gantt postpone [日期]          todo-gantt parse "一句话"              # 顺延未完成 / 只预览解析
+todo-gantt report [week|month|last7|last30] [--date D] [--from D --to D] [--json]   # 分析报表（默认 Markdown）
 todo-gantt backups                  todo-gantt restore <快照名>             # 自动快照列表 / 从快照恢复
+todo-gantt serve [--port 8080] [--host 0.0.0.0]                            # 启动多端同步服务（Docker 里就是它）
 todo-gantt path                     todo-gantt mcp                         # 数据文件位置 / 以 MCP 服务运行
 todo-gantt --help                   todo-gantt --version
 ```
 
 日期可写 YYYY-MM-DD / today / tomorrow / 今天 / 明天 / 周三 / 下周一 / 12月1号；id 可只写前 4 位以上，也可以用唯一的完整标题。所有命令加 `--json` 输出 JSON。环境变量 `TODO_GANTT_DATA_DIR` 可换数据目录。
 
-### MCP（stdio）
+### MCP
 
-启动命令：`node ~/github/todo-gantt/bin/todo-gantt.js mcp`。
+本机（stdio）：`node ~/github/todo-gantt/bin/todo-gantt.js mcp`；服务（HTTP）：`POST /mcp`，带 `Authorization: Bearer <口令>`。工具相同：
 
 | 工具 | 参数 | 作用 |
 |---|---|---|
@@ -86,6 +115,7 @@ todo-gantt --help                   todo-gantt --version
 | `delete_task` | `id` | 删除一个 |
 | `delete_tasks` | `ids`，或 `date` `week` + `start` `end` / `whole_day`；`dry_run` | 批量删除（删整天必须明确 `whole_day=true`） |
 | `postpone_unfinished` | `date` | 某天未完成的顺延到第二天 |
+| `get_report` | `period`（week / month / last7 / last30）、`date`，或 `from` `to` | 分析报表：中文结论 + Markdown + 结构化数据 |
 | `parse_task` | `text` `date` | 只预览一句话的解析结果 |
 
 接入：
@@ -107,6 +137,18 @@ CLI / MCP 是 agent 单独启动的进程，和 App 只在 `data.json` 这一个
 - **写前快照**：CLI / MCP 每次写入前把旧文件存进 `backups/`（保留 30 份），`todo-gantt backups` 查看、`todo-gantt restore <名字>` 恢复。App 开着时 agent 的每次写入还能在 App 里撤销。
 - **能力收窄**：MCP 只有任务增删改查，不接受路径参数、不执行命令、不联网；批量新建一次最多 100 条，删整天必须显式 `whole_day=true`，可先 `dry_run`。agent 写入的文字在 App 里只当文本显示。
 
+### 服务接口（REST）
+
+| 接口 | 作用 |
+|---|---|
+| `GET /healthz` | 健康检查（不要口令） |
+| `GET /api/state`，`PUT /api/state` | 整份读写；PUT 带 `baseRev`，被别人改过返回 409 + 最新内容（页面据此三方合并） |
+| `GET /api/events` | SSE，数据一变就推新版本号 |
+| `GET /api/tasks?date=&from=&to=&week=&undone=`，`POST /api/tasks` | 查 / 建任务（POST 体同 MCP `add_task`，记为来源 api） |
+| `GET /api/report?period=&date=&from=&to=&format=md` | 报表（默认 JSON） |
+
+除 `/healthz`、登录页和安装应用用的清单 / 图标外，都要口令（`Authorization: Bearer`，或登录后的 cookie）。
+
 ## 数据
 
 App 的数据在 `~/Library/Application Support/TodoGantt/data.json`（每次启动先备份成 `data.backup.json`，CLI / MCP 写入前的快照在同目录 `backups/`）；浏览器调试时存在 `localStorage` 的 `todo-gantt:v1`。格式：
@@ -116,6 +158,7 @@ App 的数据在 `~/Library/Application Support/TodoGantt/data.json`（每次启
   "tasks": [{ "id": "…", "title": "写周报", "date": "2026-11-29", "start": 540, "end": 630,
               "category": "工作", "note": "", "done": false, "createdAt": 1795000000000 }],
   "settings": { "view": "day", "theme": "system", "fullDay": false, "palette": "morandi" } }
+任务可带 "source"：app（界面里建的）/ cli / mcp / api（后三者在报表里算 agent）。
 ```
 
 `start` / `end` 是当天第几分钟（540 = 09:00），导入时也接受 `"09:00"` 这样的字符串；导入按 id 合并。
@@ -127,8 +170,11 @@ mac/main.swift ──────────── 原生外壳：窗口、中�
    │  todogantt://app/  读包内页面          ▲ 监视数据目录，外部改动 → todoApp.externalUpdate()
    │  messageHandlers.store  写 data.json ──┘
    ▼
+server/index.js ─── 多端同步服务（Docker）：页面 + /api/state（版本号比对）+ SSE + /mcp + /api/report
+   │  页面由服务打开时走 src/remote.js（冲突 / 外部改动同样三方合并）
+   ▼
 index.html + src/app.js ─── 页面入口：建 store 和共享的 app 对象，装配 src/ui/*
-   ├─ src/ui/         topbar · sidebar · quickadd · editor · chart · selection · keys · external · toast
+   ├─ src/ui/         topbar · sidebar · quickadd · editor · chart · selection · keys · external · report · toast
    ├─ src/gantt.js    甘特图 DOM 渲染          src/calendar.js  自绘月历
    ├─ src/store.js    状态 + 撤销栈 + 持久化    src/platform.js  App / 浏览器 差异（存储、导出、原生桥）
    └─ src/dom.js      h() 构造 DOM（文本只走 textContent）
@@ -136,7 +182,8 @@ index.html + src/app.js ─── 页面入口：建 store 和共享的 app 对�
         ▼  纯逻辑（浏览器、Node 共用，不碰 DOM / 文件）
    src/core.js  时间日期、吸附、状态、泳道、冲突、存档格式、共享常量
    src/nlp.js   中文一句话解析
-   src/ops.js   任务增删改查（页面的一句话添加、CLI、MCP 共用）
+   src/ops.js   任务增删改查（页面的一句话添加、CLI、MCP、服务共用）
+   src/report.js  分析报表（App、CLI、MCP、服务共用）
         ▲
 bin/todo-gantt.js ─ CLI ─┬─ src/datafile.js  读写 data.json（锁 + 原子写）
                          └─ src/mcp.js       MCP 服务（stdio JSON-RPC）
@@ -146,9 +193,12 @@ bin/todo-gantt.js ─ CLI ─┬─ src/datafile.js  读写 data.json（锁 + �
 |---|---|
 | `mac/` | `main.swift` 外壳、`Info.plist`（版本号构建时从 package.json 写入）、`make-icon.swift` 画图标 |
 | `scripts/build-mac.sh` | 编译 Swift、同步页面（rsync --delete）、做图标、ad-hoc 签名；`--install` 同步到 ~/Applications |
+| `server/index.js` | 多端同步服务（`todo-gantt serve`） |
+| `Dockerfile`、`docker-compose.yml`、`.env.example` | Docker 部署 |
+| `manifest.webmanifest`、`sw.js`、`icons/` | 安装为应用（PWA） |
 | `scripts/serve.js` | 零依赖本地静态服务（浏览器调试 / e2e 用），只监听 127.0.0.1 |
-| `test/*.test.js` | 单元测试：core / nlp / store / ops / cli-mcp（含并发写、MCP 握手） |
-| `test/e2e/` | 浏览器端到端测试：界面主流程、月历 |
+| `test/*.test.js` | 单元测试：core / nlp / store / ops / report / cli-mcp（含并发写、MCP 握手）/ server |
+| `test/e2e/` | 浏览器端到端测试：界面主流程、月历、服务模式 |
 
 ## 开发与测试
 
