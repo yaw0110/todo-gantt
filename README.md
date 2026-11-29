@@ -17,6 +17,47 @@ open ~/Applications/时段待办.app
 
 开发时也可以用浏览器调试：`npm start` 打开 http://127.0.0.1:5178/（`/?demo` 填示例）；`npm test` 跑单元测试。
 
+## 给 agent 用：CLI 与 MCP
+
+CLI 和 MCP 直接读写 App 的数据文件（加锁 + 原子写）。App 开着时会自动刷新，提示「外部写入：新增 / 修改 / 删除」，可一键撤销，新写入的任务会闪一下。
+
+### CLI
+
+```sh
+npm run cli:install                 # 链接到 ~/.local/bin/todo-gantt
+todo-gantt add "明天上午10点 和产品开会 1小时 #工作"
+todo-gantt add --title 写周报 --date 周三 --start 9:00 --end 10:30 --category 工作
+todo-gantt list [today | 明天 | 2026-12-01 | week] [--undone] [--json]
+todo-gantt done <id|标题>   |  undone  |  rm <id|标题>
+todo-gantt update <id|标题> --start 14:00 [--end … | --duration 分钟] [--date …] [--title …] [--note …]
+todo-gantt postpone [日期]   |  parse "一句话"   |  path   |  help
+```
+
+id 可只写前 4 位以上，也可以直接用唯一的完整标题。所有命令加 `--json` 输出 JSON。
+
+### MCP（stdio）
+
+启动命令：`node ~/github/todo-gantt/bin/todo-gantt.js mcp`。工具：
+
+| 工具 | 作用 |
+|---|---|
+| `add_task` | 新建一个任务：结构化字段（title / date / start / end / duration_minutes / category / note），或 `text` 一句话 |
+| `add_tasks` | 批量新建（排一整天），全部校验通过才写入 |
+| `list_tasks` | 查某天 / 整周 / 日期区间 |
+| `update_task` | 改标题、日期、时间（只给 start 时整体平移）、分类、备注、完成状态 |
+| `complete_task` / `delete_task` | 标记完成 / 删除 |
+| `postpone_unfinished` | 某天未完成的顺延到第二天 |
+| `parse_task` | 只预览一句话的解析结果 |
+
+接入：
+
+```sh
+claude mcp add --scope user todo-gantt -- node ~/github/todo-gantt/bin/todo-gantt.js mcp   # Claude Code
+codex mcp add todo-gantt -- node ~/github/todo-gantt/bin/todo-gantt.js mcp                 # Codex
+```
+
+pi 不走 MCP，装好 CLI 后直接让它调用 `todo-gantt`（`todo-gantt help` 有完整用法）。
+
 ## 功能
 
 - **日视图**：左边是当天的待办清单（勾选完成、状态：未开始 / 进行中 / 已完成 / 已过时、时间重叠提示、完成率和计划时长），右边是甘特图：每个任务一行，红线标出现在的时间。
@@ -59,6 +100,10 @@ Mac App 里存在 `~/Library/Application Support/TodoGantt/data.json`；浏览�
 | `src/dom.js` | 极简 `h()` 构造 DOM，用户文本只走 textContent |
 | `test/` | `core` 与 `store` 的单元测试 |
 | `scripts/serve.js` | 零依赖本地静态服务（浏览器调试用），只监听 127.0.0.1 |
-| `mac/main.swift` | macOS 外壳：窗口、菜单、自定义 scheme 读包内页面、数据文件读写、导入导出面板 |
+| `src/ops.js` | 任务增删改查（CLI 与 MCP 共用，纯函数） |
+| `src/datafile.js` | 读写数据文件：锁文件 + 临时文件 rename，文件损坏时拒绝写入 |
+| `src/mcp.js` | MCP 服务（stdio JSON-RPC，零依赖） |
+| `bin/todo-gantt.js` | CLI 入口，`mcp` 子命令启动 MCP 服务 |
+| `mac/main.swift` | macOS 外壳：窗口、菜单、自定义 scheme 读包内页面、数据文件读写与外部改动监视、导入导出面板 |
 | `mac/make-icon.swift` | 生成 App 图标 |
 | `scripts/build-mac.sh` | 编译 Swift、拷页面、做图标、ad-hoc 签名，`--install` 装到 ~/Applications |

@@ -294,3 +294,15 @@ export function parseQuickAdd(text, ctx = {}) {
   if (!category) category = inferCategory(title);
   return { title: title.slice(0, 200), date, start, end, category, categoryInferred, dateGiven: Boolean(d.date), timeGiven };
 }
+
+/** 单独一个日期词 → 'YYYY-MM-DD'：today / tomorrow / 今天 / 明天 / 周三 / 下周一 / 11月30号 / 2026-12-01；认不出返回 null */
+export function parseDateText(text, now = new Date()) {
+  const today = toDateKey(now);
+  const raw = String(text ?? '').trim().toLowerCase();
+  const en = { today: 0, tomorrow: 1, yesterday: -1 }[raw];
+  if (en !== undefined) return addDays(today, en);
+  if (isValidDateKey(raw)) return raw;
+  const d = extractDate(normalize(raw), today);
+  if (!d.date) return null;
+  return d.s.replace(/早上|晚上/g, '').trim() ? null : d.date;
+}

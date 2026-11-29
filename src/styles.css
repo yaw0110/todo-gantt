@@ -435,3 +435,10 @@ dialog h2 { margin: 0 0 12px; font-size: 17px; }
   .row3 { grid-template-columns: 1fr 1fr; }
   .row3 .field:first-child { grid-column: 1 / -1; }
 }
+
+/* 外部写入的任务闪一下 */
+@keyframes flash-in {
+  0%, 100% { filter: none; }
+  30% { filter: brightness(1.25) saturate(1.2); transform: scale(1.03); }
+}
+.g-bar.flash, .item.flash { animation: flash-in .9s ease-in-out 2; }

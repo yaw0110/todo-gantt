@@ -1,6 +1,6 @@
 {
   "name": "todo-gantt",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "时段待办：按时间段安排待办事项，用甘特图展示一天 / 一周的工作安排",
   "type": "module",
@@ -8,9 +8,13 @@
     "start": "node scripts/serve.js",
     "test": "node --test test/*.test.js",
     "mac": "bash scripts/build-mac.sh",
-    "mac:install": "bash scripts/build-mac.sh --install"
+    "mac:install": "bash scripts/build-mac.sh --install",
+    "cli:install": "mkdir -p ~/.local/bin && ln -sf \"$PWD/bin/todo-gantt.js\" ~/.local/bin/todo-gantt && echo 已链接到 ~/.local/bin/todo-gantt"
   },
   "engines": {
     "node": ">=20"
+  },
+  "bin": {
+    "todo-gantt": "bin/todo-gantt.js"
   }
 }

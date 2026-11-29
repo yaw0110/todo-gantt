@@ -489,8 +489,36 @@ setInterval(() => { if (!drag) render(); }, 30_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !drag) render(); });
 if ('ResizeObserver' in window) new ResizeObserver(() => { if (!drag) markNarrow(); }).observe($('chart'));
 
+// ---------- 外部写入（CLI / MCP）：原生层发现 data.json 变了就调这里 ----------
+
+const flashIds = new Set();
+function flash() {
+  flashIds.forEach((id) => document.querySelectorAll(`.g-bar[data-id="${CSS.escape(id)}"], .item[data-id="${CSS.escape(id)}"]`)
+    .forEach((el) => el.classList.add('flash')));
+}
+store.subscribe(() => requestAnimationFrame(flash));
+
+function externalUpdate(text) {
+  const r = parseState(text);
+  if (r.error) return;
+  const before = new Map(store.state.tasks.map((t) => [t.id, t]));
+  const after = new Map(r.tasks.map((t) => [t.id, t]));
+  const added = r.tasks.filter((t) => !before.has(t.id));
+  const changed = r.tasks.filter((t) => before.has(t.id) && JSON.stringify(before.get(t.id)) !== JSON.stringify(t));
+  const removed = store.state.tasks.filter((t) => !after.has(t.id)).length;
+  if (!added.length && !changed.length && !removed) return;
+  [...added, ...changed].forEach((t) => flashIds.add(t.id));
+  setTimeout(() => flashIds.clear(), 2500);
+  store.replaceTasks(r.tasks);
+  const parts = [added.length && `新增 ${added.length}`, changed.length && `修改 ${changed.length}`, removed && `删除 ${removed}`].filter(Boolean);
+  const elsewhere = added.length === 1 && added[0].date !== selected ? added[0] : null;
+  if (elsewhere) toast(`外部写入：新增「${elsewhere.title}」到 ${dateLabel(elsewhere.date)}`, '去看看', () => goTo(elsewhere.date));
+  else toast(`外部写入：${parts.join(' · ')}`, '撤销', () => store.undo());
+}
+
 // 给 Mac App 菜单调用
 window.todoApp = {
+  externalUpdate,
   newTask: () => { if (!editor.open) { quickInput.focus(); quickInput.select(); } },
   undo,
   setView: (view) => store.setSettings({ view }),

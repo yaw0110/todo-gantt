@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+// 时段待办 CLI：读写 Mac App 的数据文件；`todo-gantt mcp` 以 MCP 服务运行。
+import fs from 'node:fs';
+import { dataFile, mutate, readState } from '../src/datafile.js';
+import { addTask, formatTask, listTasks, postpone, removeTask, taskJSON, updateTask } from '../src/ops.js';
+import { parseDateText, parseQuickAdd } from '../src/nlp.js';
+import { dateLabel, formatDuration, formatHM, suggestStart, tasksOn, toDateKey } from '../src/core.js';
+import { startMcp } from '../src/mcp.js';
+
+const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+
+const HELP = `时段待办 CLI ${VERSION}（数据与 Mac App 共用，App 开着会自动刷新）
+
+用法：
+  todo-gantt add "明天上午10点 和产品开会 1小时 #工作"       一句话新建
+  todo-gantt add --title 写周报 --date 周三 --start 9:00 --end 10:30 [--category 工作] [--note …]
+  todo-gantt list [日期 | today | 明天 | week] [--from D --to D] [--undone]
+  todo-gantt done <id|标题>         标记完成（undone 取消）
+  todo-gantt update <id|标题> [--title …] [--date …] [--start HH:MM] [--end HH:MM] [--duration 分钟] [--category …] [--note …]
+  todo-gantt rm <id|标题>
+  todo-gantt postpone [日期]        把那天未完成的挪到第二天
+  todo-gantt parse "一句话"         只预览解析结果，不写入
+  todo-gantt path                   打印数据文件位置
+  todo-gantt mcp                    以 MCP（stdio）服务运行，给 agent 用
+
+通用选项：--json 输出 JSON；环境变量 TODO_GANTT_DATA_DIR 换数据目录（默认 ~/Library/Application Support/TodoGantt）
+id 可以只写前 4 位以上；日期可写 YYYY-MM-DD / today / tomorrow / 今天 / 明天 / 周三 / 下周一 / 12月1号`;
+
+function parseArgs(argv) {
+  const pos = [];
+  const opt = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const [k, v] = a.slice(2).split(/=(.*)/s);
+      const key = k.replace(/-/g, '_');
+      if (v !== undefined) opt[key] = v;
+      else if (i + 1 < argv.length && !argv[i + 1].startsWith('--') && !['json', 'undone', 'week', 'help', 'done'].includes(key)) opt[key] = argv[++i];
+      else opt[key] = true;
+    } else {
+      pos.push(a);
+    }
+  }
+  return { pos, opt };
+}
+
+const [cmd = 'help', ...rest] = process.argv.slice(2);
+const { pos, opt } = parseArgs(rest);
+const file = dataFile();
+const now = new Date();
+const out = (human, data) => console.log(opt.json ? JSON.stringify(data, null, 2) : human);
+function die(msg) {
+  if (opt.json) console.log(JSON.stringify({ error: msg }));
+  else console.error(`✗ ${msg}`);
+  process.exit(1);
+}
+const check = (r) => (r.error ? die(r.error) : r);
+const fields = () => ({
+  title: opt.title, date: opt.date, start: opt.start, end: opt.end,
+  duration_minutes: opt.duration ?? opt.duration_minutes, category: opt.category, note: opt.note,
+});
+
+try {
+  switch (cmd) {
+    case 'add': {
+      const input = { ...fields(), text: pos.join(' ') || undefined };
+      const r = check(mutate(file, (tasks) => addTask(tasks, input, now)));
+      out(`✓ 已添加  ${formatTask(r.task, now)}`, taskJSON(r.task, now));
+      break;
+    }
+    case 'list':
+    case 'ls': {
+      const word = pos.join(' ');
+      const q = { includeDone: !opt.undone, from: opt.from, to: opt.to, week: opt.week || word === 'week' || word === '本周' };
+      if (word && !['week', '本周'].includes(word)) q.date = word;
+      const r = check(listTasks(readState(file).tasks, q, now));
+      const span = r.from === r.to ? dateLabel(r.from) : `${dateLabel(r.from)} ～ ${dateLabel(r.to)}`;
+      out(`${span}  ${r.tasks.length} 项\n${r.tasks.map((t) => formatTask(t, now)).join('\n') || '（没有任务）'}`,
+        { from: r.from, to: r.to, tasks: r.tasks.map((t) => taskJSON(t, now)) });
+      break;
+    }
+    case 'done':
+    case 'undone': {
+      if (!pos.length) die('要指定任务 id 或标题');
+      const r = check(mutate(file, (tasks) => updateTask(tasks, pos.join(' '), { done: cmd === 'done' }, now)));
+      out(`✓ ${cmd === 'done' ? '已完成' : '已取消完成'}  ${formatTask(r.task, now)}`, taskJSON(r.task, now));
+      break;
+    }
+    case 'update':
+    case 'edit': {
+      if (!pos.length) die('要指定任务 id 或标题');
+      const patch = Object.fromEntries(Object.entries(fields()).filter(([, v]) => v !== undefined));
+      if (opt.done !== undefined) patch.done = opt.done !== 'false';
+      if (!Object.keys(patch).length) die('没有要改的字段，见 todo-gantt help');
+      const r = check(mutate(file, (tasks) => updateTask(tasks, pos.join(' '), patch, now)));
+      out(`✓ 已修改\n  之前 ${formatTask(r.before, now)}\n  之后 ${formatTask(r.task, now)}`, taskJSON(r.task, now));
+      break;
+    }
+    case 'rm':
+    case 'delete': {
+      if (!pos.length) die('要指定任务 id 或标题');
+      const r = check(mutate(file, (tasks) => removeTask(tasks, pos.join(' '))));
+      out(`✓ 已删除  ${formatTask(r.task, now)}`, taskJSON(r.task, now));
+      break;
+    }
+    case 'postpone': {
+      const d = pos.length ? parseDateText(pos.join(' '), now) : toDateKey(now);
+      if (!d) die(`看不懂日期「${pos.join(' ')}」`);
+      const r = mutate(file, (tasks) => postpone(tasks, d));
+      out(r.moved ? `✓ 已把 ${r.moved} 项顺延到 ${dateLabel(r.to)}` : `${dateLabel(d)} 没有未完成的任务`, { moved: r.moved, from: d, to: r.to });
+      break;
+    }
+    case 'parse': {
+      const { tasks } = readState(file);
+      const base = opt.date ? parseDateText(opt.date, now) : toDateKey(now);
+      const r = check(parseQuickAdd(pos.join(' '), { now, baseDate: base ?? toDateKey(now), startFor: (d) => suggestStart(tasksOn(tasks, d), d, now) }));
+      out(`${dateLabel(r.date)}  ${formatHM(r.start)}–${formatHM(r.end)}（${formatDuration(r.end - r.start)}）  ${r.title}${r.category ? `  #${r.category}${r.categoryInferred ? '（猜的）' : ''}` : ''}`,
+        { title: r.title, date: r.date, start: formatHM(r.start), end: formatHM(r.end), category: r.category });
+      break;
+    }
+    case 'path':
+      console.log(file);
+      break;
+    case 'mcp':
+      startMcp({ version: VERSION, file });
+      break;
+    case 'help':
+    case '--help':
+    case '-h':
+      console.log(HELP);
+      break;
+    case '--version':
+    case '-v':
+      console.log(VERSION);
+      break;
+    default:
+      die(`未知命令：${cmd}\n\n${HELP}`);
+  }
+} catch (e) {
+  die(e.message);
+}

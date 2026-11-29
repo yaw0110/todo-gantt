@@ -81,6 +81,13 @@ export function createStore(storage = globalThis.localStorage) {
       emit();
       return true;
     },
+    /** 数据文件被外部（CLI / agent）改了：换成新列表，进撤销栈，但不回写（文件里已经是它） */
+    replaceTasks(tasks) {
+      undoStack.push(state.tasks);
+      if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+      state = { ...state, tasks };
+      emit();
+    },
     /** 视图设置，不进撤销栈 */
     setSettings(patch) {
       state = { ...state, settings: { ...state.settings, ...patch } };

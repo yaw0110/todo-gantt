@@ -43,6 +43,10 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
     var window: NSWindow!
     var webView: WKWebView!
+    /// 最近一次由 App 自己写入 / 读到的内容；目录变化时内容不同才算外部（CLI / agent）改动
+    var lastSeen: String?
+    var dirWatcher: DispatchSourceFileSystemObject?
+    var pendingReload: DispatchWorkItem?
 
     lazy var dataDir: URL = {
         if let dir = env["TODO_GANTT_DATA_DIR"] { return URL(fileURLWithPath: dir, isDirectory: true) }
@@ -69,7 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BundleSchemeHandler(root: webRoot), forURLScheme: scheme)
         config.websiteDataStore = .nonPersistent()
-        let saved = (try? String(contentsOf: dataURL, encoding: .utf8)).map(jsString) ?? "null"
+        let savedText = try? String(contentsOf: dataURL, encoding: .utf8)
+        lastSeen = savedText
+        let saved = savedText.map(jsString) ?? "null"
         let boot = "window.__TODO_GANTT_NATIVE__ = { initial: \(saved), platform: 'macos' };"
         let ucc = config.userContentController
         ucc.addUserScript(WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -91,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         window.setFrameAutosaveName("TodoGanttMain")
         window.makeKeyAndOrderFront(nil)
 
+        watchDataDir()
         let query = env["TODO_GANTT_QUERY"] ?? ""
         webView.load(URLRequest(url: URL(string: "\(scheme)://app/index.html\(query)")!))
         NSApp.activate(ignoringOtherApps: true)
@@ -103,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         switch message.name {
         case "store":
             guard let text = message.body as? String else { return }
+            lastSeen = text
             do {
                 try text.data(using: .utf8)!.write(to: dataURL, options: .atomic)
             } catch {
@@ -124,6 +132,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         default:
             break
         }
+    }
+
+    // ---------- 外部改动：CLI / MCP 写了 data.json 就推给页面 ----------
+
+    func watchDataDir() {
+        let fd = open(dataDir.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
+        src.setEventHandler { [weak self] in self?.scheduleReload() }
+        src.setCancelHandler { close(fd) }
+        src.resume()
+        dirWatcher = src
+    }
+
+    func scheduleReload() {
+        pendingReload?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.reloadIfExternal() }
+        pendingReload = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    func reloadIfExternal() {
+        guard let text = try? String(contentsOf: dataURL, encoding: .utf8), text != lastSeen else { return }
+        lastSeen = text
+        webView.evaluateJavaScript("window.todoApp && window.todoApp.externalUpdate(\(jsString(text)))")
     }
 
     // <input type=file> → NSOpenPanel
@@ -232,7 +265,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func runSnapshotIfRequested() {
         guard let out = env["TODO_GANTT_SNAPSHOT"] else { return }
         let shoot = {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            let delay = Double(env["TODO_GANTT_SNAPSHOT_DELAY"] ?? "") ?? 0.8
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 self.webView.takeSnapshot(with: nil) { image, _ in
                     if let image, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
                        let png = rep.representation(using: .png, properties: [:]) {

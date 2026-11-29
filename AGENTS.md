@@ -1,6 +1,8 @@
 # todo-gantt — agent 须知
 
 - 交付形态是 Mac App（`mac/main.swift` 外壳 + 包内页面），用户不要网页版；`npm start` 只作调试用。
+- 要往用户的待办里写任务：用 `todo-gantt` CLI（`todo-gantt help`）或 MCP 工具，不要直接手改 data.json。
+- CLI / MCP 的逻辑在 `src/ops.js`，加功能时两边一起暴露，并在 `test/ops.test.js`、`test/cli-mcp.test.js` 补测试。
 - 零依赖、无构建：不要引入 npm 依赖或打包工具，除非用户明确要求。
 - 逻辑放纯函数模块（`src/core.js`、`src/nlp.js`）并在 `test/` 补测试；DOM 只在 `gantt.js` / `app.js`。
 - 一句话解析改动后，把用户给的例句加进 `test/nlp.test.js`。
