@@ -3,7 +3,7 @@ import { createStore } from './store.js';
 import { parseQuickAdd } from './nlp.js';
 import { renderDay, renderWeek, barGeometry, captionGeometry, captionText, fillBarText } from './gantt.js';
 import {
-  DAY_MIN, STATUS_LABEL, addDays, dateLabel, findConflicts, formatDuration, formatHM, isValidDateKey,
+  DAY_MIN, STATUS_LABEL, addDays, colorIndex, dateLabel, findConflicts, formatDuration, formatHM, isValidDateKey,
   mergeTasks, minutesOf, moveRange, normalizeTask, parseHM, parseState, postponeUnfinished,
   rangeFromDrag, resizeEnd, resizeStart, serializeState, suggestStart, summarize, taskStatus, tasksOn, toDateKey,
   uid, viewWindow, weekDays,
@@ -47,6 +47,15 @@ function applyTheme() {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', theme);
   $('themeBtn').textContent = { system: '主题：跟随', light: '主题：浅', dark: '主题：深' }[theme];
+  document.documentElement.dataset.palette = store.state.settings.palette;
+  $('paletteSel').value = store.state.settings.palette;
+}
+
+/** 图例：当前视图里出现的分类各是什么颜色 */
+function legend(tasks) {
+  const cats = [...new Set(tasks.map((t) => t.category))].sort((a, b) => colorIndex(a) - colorIndex(b) || a.localeCompare(b));
+  if (!cats.length) return null;
+  return h('div', { class: 'legend' }, cats.map((c) => h('span', { class: `lg c${colorIndex(c)}` }, h('i'), c || '未分类')));
 }
 
 /** 横轴窗口：默认 9–22 点，扩到能装下所有任务；「现在」离得不远（3 小时内）时也框进去，半夜就不硬拉长 */
@@ -86,10 +95,10 @@ function render() {
     const tasksByDay = new Map(days.map((d) => [d, tasksOn(tasks, d)]));
     const weekTasks = [...tasksByDay.values()].flat();
     const win = windowFor(weekTasks, days.includes(today), now);
-    chart.replaceChildren(renderWeek({ days, tasksByDay, win, now, selected, conflicts: findConflicts(weekTasks) }));
+    chart.replaceChildren(renderWeek({ days, tasksByDay, win, now, selected, conflicts: findConflicts(weekTasks) }), legend(weekTasks) ?? '');
   } else {
     const win = windowFor(dayTasks, selected === today, now);
-    chart.replaceChildren(renderDay({ date: selected, tasks: dayTasks, win, now, conflicts: findConflicts(dayTasks) }));
+    chart.replaceChildren(renderDay({ date: selected, tasks: dayTasks, win, now, conflicts: findConflicts(dayTasks) }), legend(dayTasks) ?? '');
   }
   markNarrow();
 
@@ -419,6 +428,7 @@ $('todayBtn').addEventListener('click', () => goTo(toDateKey(new Date())));
 $('datePick').addEventListener('change', (e) => { if (isValidDateKey(e.target.value)) goTo(e.target.value); });
 document.querySelectorAll('.seg [data-view]').forEach((b) => b.addEventListener('click', () => store.setSettings({ view: b.dataset.view })));
 $('fullDayBtn').addEventListener('click', () => store.setSettings({ fullDay: !store.state.settings.fullDay }));
+$('paletteSel').addEventListener('change', (e) => store.setSettings({ palette: e.target.value }));
 $('themeBtn').addEventListener('click', () => {
   const order = ['system', 'light', 'dark'];
   store.setSettings({ theme: order[(order.indexOf(store.state.settings.theme) + 1) % 3] });

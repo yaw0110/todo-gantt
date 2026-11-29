@@ -236,18 +236,22 @@ export function postponeUnfinished(tasks, date) {
   return { tasks: out, moved };
 }
 
-/** 分类名 → 调色板序号（0 号留给未分类） */
+/** 常用分类固定配色，互相区分得开；其它分类按名字散到 5～7 号；0 号留给未分类 */
+const FIXED_COLOR = { 工作: 1, 学习: 2, 运动: 3, 生活: 4 };
 export function colorIndex(category) {
   if (!category) return 0;
+  if (FIXED_COLOR[category]) return FIXED_COLOR[category];
   let h = 0;
   for (const ch of category) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-  return 1 + (h % (PALETTE_SIZE - 1));
+  return 5 + (h % (PALETTE_SIZE - 5));
 }
+
+export const PALETTES = { morandi: '莫兰迪', fresh: '清新', vivid: '鲜明' };
 
 // ---------- 存档 ----------
 
 export const STATE_VERSION = 1;
-export const DEFAULT_SETTINGS = { view: 'day', theme: 'system', fullDay: false };
+export const DEFAULT_SETTINGS = { view: 'day', theme: 'system', fullDay: false, palette: 'morandi' };
 
 /** 读存档 / 导入文件：接受 { version, tasks, settings } 或直接一个任务数组 */
 export function parseState(text) {
@@ -276,6 +280,7 @@ export function parseState(text) {
     view: s.view === 'week' ? 'week' : 'day',
     theme: ['light', 'dark'].includes(s.theme) ? s.theme : 'system',
     fullDay: Boolean(s.fullDay),
+    palette: Object.hasOwn(PALETTES, s.palette) ? s.palette : 'morandi',
   };
   return { tasks, settings, skipped };
 }

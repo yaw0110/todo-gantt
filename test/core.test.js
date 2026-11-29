@@ -95,7 +95,10 @@ test('存档解析与合并', () => {
   assert.equal(r.tasks.length, 1);
   assert.equal(r.skipped, 2);
   assert.equal(r.tasks[0].start, 540);
-  assert.deepEqual(r.settings, { view: 'week', theme: 'system', fullDay: false });
+  assert.deepEqual(r.settings, { view: 'week', theme: 'system', fullDay: false, palette: 'morandi' });
+  assert.equal(C.parseState({ tasks: [], settings: { palette: 'vivid' } }).settings.palette, 'vivid');
+  assert.deepEqual(['工作', '学习', '运动', '生活'].map(C.colorIndex), [1, 2, 3, 4]);
+  assert.ok(C.colorIndex('阅读会') >= 5 && C.colorIndex('阅读会') <= 7);
   assert.equal(C.parseState([good]).tasks.length, 1);
   assert.ok(C.parseState('{oops').error);
   assert.ok(C.parseState('{}').error);
