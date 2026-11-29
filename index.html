@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>时段待办</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f6bed'/%3E%3Crect x='6' y='8' width='14' height='4' rx='2' fill='white'/%3E%3Crect x='11' y='14' width='15' height='4' rx='2' fill='white' opacity='.8'/%3E%3Crect x='8' y='20' width='10' height='4' rx='2' fill='white' opacity='.6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">时段待办</div>
+    <div class="seg" role="group" aria-label="视图">
+      <button type="button" data-view="day">日</button>
+      <button type="button" data-view="week">周</button>
+    </div>
+    <div class="datenav">
+      <button type="button" id="prevBtn" aria-label="上一天">‹</button>
+      <button type="button" id="todayBtn">今天</button>
+      <button type="button" id="nextBtn" aria-label="下一天">›</button>
+      <input type="date" id="datePick" aria-label="选择日期">
+      <span id="rangeLabel" class="range-label"></span>
+    </div>
+    <div class="spacer"></div>
+    <div class="tools">
+      <button type="button" id="fullDayBtn" aria-pressed="false" title="横轴显示 0–24 点">全天</button>
+      <button type="button" id="exportBtn" title="导出为 JSON 文件">导出</button>
+      <button type="button" id="importBtn" title="从 JSON 文件导入（按 id 合并）">导入</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+      <button type="button" id="themeBtn" title="切换主题">主题</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main class="layout">
+    <aside class="panel">
+      <h1 id="dayTitle" class="day-title"></h1>
+      <form id="quickForm" class="quick" autocomplete="off">
+        <input id="quickInput" placeholder="9:00-10:30 写周报 #工作" aria-label="快速添加">
+        <button type="submit" class="primary">添加</button>
+      </form>
+      <p id="quickHint" class="hint">一句话添加：时间段 + 事情 + #分类，如「下午3-5点 评审」「14:00 健身 45m」。按 N 聚焦。</p>
+      <div id="stats" class="stats"></div>
+      <ul id="list" class="list"></ul>
+      <div class="panel-actions">
+        <button type="button" id="postponeBtn">未完成的顺延到明天</button>
+        <button type="button" id="undoBtn" title="Ctrl/⌘ + Z">撤销</button>
+      </div>
+    </aside>
+    <section class="chart-wrap" aria-label="甘特图">
+      <div id="chart"></div>
+    </section>
+  </main>
+
+  <dialog id="editor">
+    <form id="editorForm" novalidate>
+      <h2 id="editorTitle">新建任务</h2>
+      <label class="field">要做什么
+        <input name="title" maxlength="200" autocomplete="off">
+      </label>
+      <div class="row3">
+        <label class="field">日期<input type="date" name="date"></label>
+        <label class="field">开始<input type="time" name="start" step="300"></label>
+        <label class="field">结束<input type="time" name="end" step="300"></label>
+      </div>
+      <label class="field">分类
+        <input name="category" list="catList" maxlength="30" placeholder="工作 / 学习 / 生活 …" autocomplete="off">
+      </label>
+      <datalist id="catList"></datalist>
+      <label class="field">备注<textarea name="note" rows="3" maxlength="2000"></textarea></label>
+      <label class="check"><input type="checkbox" name="done"> 已完成</label>
+      <p id="editorError" class="error" hidden></p>
+      <div class="actions">
+        <button type="button" id="deleteBtn" class="danger">删除</button>
+        <span class="spacer"></span>
+        <button type="button" id="cancelBtn">取消</button>
+        <button type="submit" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "todo-gantt",
+  "version": "0.1.0",
+  "private": true,
+  "description": "时段待办：按时间段安排待办事项，用甘特图展示一天 / 一周的工作安排",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
