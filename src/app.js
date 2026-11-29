@@ -49,10 +49,10 @@ function applyTheme() {
   $('themeBtn').textContent = { system: '主题：跟随', light: '主题：浅', dark: '主题：深' }[theme];
 }
 
-/** 横轴窗口：默认 8–21 点，扩到能装下所有任务；「现在」离得不远（3 小时内）时也框进去，半夜就不硬拉长 */
+/** 横轴窗口：默认 9–22 点，扩到能装下所有任务；「现在」离得不远（3 小时内）时也框进去，半夜就不硬拉长 */
 function windowFor(tasks, includesToday, now) {
   if (store.state.settings.fullDay) return [0, DAY_MIN];
-  const win = viewWindow(tasks, [8 * 60, 21 * 60]);
+  const win = viewWindow(tasks, [9 * 60, 22 * 60]);
   const n = minutesOf(now);
   if (includesToday && n >= win[0] - 180 && n <= win[1] + 180) {
     return viewWindow([...tasks, { start: n, end: Math.min(DAY_MIN, n + 1) }], win);
