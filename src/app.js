@@ -46,7 +46,7 @@ function applyTheme() {
   const { theme } = store.state.settings;
   if (theme === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', theme);
-  $('themeBtn').textContent = { system: '主题：跟随', light: '主题：浅', dark: '主题：深' }[theme];
+  $('themeBtn').textContent = { system: '主题：跟随系统', light: '主题：浅色', dark: '主题：深色' }[theme];
   document.documentElement.dataset.palette = store.state.settings.palette;
   $('paletteSel').value = store.state.settings.palette;
 }
@@ -55,8 +55,8 @@ function applyTheme() {
 function legend(tasks) {
   const cats = [...new Set(tasks.map((t) => t.category))].sort((a, b) => colorIndex(a) - colorIndex(b) || a.localeCompare(b));
   return h('div', { class: 'legend' },
-    cats.map((c) => h('span', { class: `lg c${colorIndex(c)}` }, h('i'), c || '未分类')),
-    h('span', { class: 'chart-hint' }, '提示：在顶部时间轴上按住拖动，可框选时段批量删除 / 标为完成'));
+    cats.length > 1 || cats[0] ? cats.map((c) => h('span', { class: `lg c${colorIndex(c)}` }, h('i'), c || '未分类')) : null,
+    h('span', { class: 'chart-hint' }, '在时间刻度上拖动可框选时段，批量完成或删除'));
 }
 
 /** 横轴窗口：默认 9–22 点，扩到能装下所有任务；「现在」离得不远（3 小时内）时也框进去，半夜就不硬拉长 */
@@ -83,13 +83,14 @@ function render() {
   $('nextBtn').setAttribute('aria-label', isWeek ? '下一周' : '下一天');
   $('datePick').value = selected;
   const days = weekDays(selected);
-  $('rangeLabel').textContent = isWeek ? `${dateLabel(days[0]).split(' ')[0]} – ${dateLabel(days[6]).split(' ')[0]}` : '';
-  $('dayTitle').textContent = `${dateLabel(selected)}${selected === today ? ' · 今天' : ''}`;
+  const md = (d) => dateLabel(d).split(' ')[0];
+  $('dayTitle').textContent = isWeek ? `${md(days[0])} – ${md(days[6])}` : md(selected);
+  const rel = { [today]: '今天', [addDays(today, 1)]: '明天', [addDays(today, -1)]: '昨天' }[selected];
+  $('daySub').textContent = isWeek ? (days.includes(today) ? '本周' : '') : [dateLabel(selected).split(' ')[1], rel].filter(Boolean).join(' · ');
+  $('todayBtn').hidden = isWeek ? days.includes(today) : selected === today;
   $('undoBtn').disabled = !store.canUndo;
+  $('fullDayBtn').textContent = settings.fullDay ? '✓ 显示全天 0–24 点' : '显示全天 0–24 点';
   applyTheme();
-
-  renderStats(dayTasks);
-  renderList(dayTasks, now);
 
   const chart = $('chart');
   if (isWeek) {
@@ -152,50 +153,6 @@ function scrollToFocus(showNow, dayTasks, now) {
   });
 }
 
-function renderStats(dayTasks) {
-  const s = summarize(dayTasks);
-  const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
-  $('stats').replaceChildren(
-    h('div', { class: 'stats-line' },
-      h('span', {}, `完成 ${s.done}/${s.total}`),
-      h('span', {}, `计划 ${formatDuration(s.plannedMin)}`),
-      h('span', {}, `已完成 ${formatDuration(s.doneMin)}`)),
-    h('div', { class: 'progress', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 },
-      h('i', { style: { width: `${pct}%` } })),
-  );
-}
-
-function renderList(dayTasks, now) {
-  const list = $('list');
-  if (!dayTasks.length) {
-    list.replaceChildren(h('li', { class: 'empty' }, '这一天还没有安排。在上面说一句话，或在右侧甘特图里拖出一个时间段。'));
-    return;
-  }
-  const conflicts = findConflicts(dayTasks);
-  list.replaceChildren(...dayTasks.map((t) => {
-    const status = taskStatus(t, now);
-    // 单击整行 = 切换完成 / 未完成；编辑走右侧的 ✎
-    return h('li', {
-      class: `item s-${status}`,
-      dataset: { id: t.id },
-      title: t.done ? '单击标为未完成' : '单击标为已完成',
-      onclick: (e) => { if (!e.target.closest('input, .item-edit')) toggleDone(t.id); },
-    },
-      h('input', {
-        type: 'checkbox', checked: t.done, 'aria-label': `完成：${t.title}`,
-        onchange: (e) => store.update(t.id, { done: e.target.checked }),
-      }),
-      h('div', { class: 'item-main' },
-        h('span', { class: 'item-title' }, t.title),
-        h('span', { class: 'item-meta' },
-          `${formatHM(t.start)}–${formatHM(t.end)} · ${formatDuration(t.end - t.start)}`,
-          t.category ? h('span', { class: 'chip' }, t.category) : null,
-          conflicts.has(t.id) ? h('span', { class: 'warn', title: '与其它任务时间重叠' }, '⚠ 重叠') : null)),
-      h('span', { class: `badge s-${status}` }, STATUS_LABEL[status]),
-      h('button', { type: 'button', class: 'item-edit', title: '编辑', 'aria-label': `编辑：${t.title}`, onclick: () => openEditor(t) }, '✎'));
-  }));
-}
-
 function toggleDone(id) {
   const t = store.state.tasks.find((x) => x.id === id);
   if (t) store.update(id, { done: !t.done });
@@ -217,12 +174,10 @@ function updatePreview() {
   const box = $('quickPreview');
   if (!quickInput.value.trim()) {
     box.hidden = true;
-    $('quickHint').hidden = false;
     return;
   }
   const r = parseQuick();
   box.hidden = false;
-  $('quickHint').hidden = true;
   if (r.error) {
     box.className = 'preview bad';
     box.replaceChildren(r.error);
@@ -340,6 +295,12 @@ function toast(msg, actionLabel, onAction) {
 const chart = $('chart');
 
 chart.addEventListener('click', (e) => {
+  const edit = e.target.closest('[data-edit]');
+  if (edit) {
+    const t = store.state.tasks.find((x) => x.id === edit.dataset.edit);
+    if (t) openEditor(t);
+    return;
+  }
   const toggle = e.target.closest('[data-toggle]');
   if (toggle) {
     toggleDone(toggle.dataset.toggle);
@@ -348,7 +309,7 @@ chart.addEventListener('click', (e) => {
   const pick = e.target.closest('[data-pick]');
   if (pick) {
     selected = pick.dataset.pick;
-    render();
+    store.setSettings({ view: 'day' });
   }
 });
 
@@ -478,7 +439,7 @@ function drawSelection(live) {
   body.append(h('div', { class: 'g-sel', style }));
   axis.append(h('div', { class: 'g-axis-sel', style }, h('span', {}, `${range} · ${picked.length} 项`)));
   for (const t of picked) {
-    document.querySelectorAll(`.g-bar[data-id="${CSS.escape(t.id)}"], .item[data-id="${CSS.escape(t.id)}"]`)
+    document.querySelectorAll(`.g-bar[data-id="${CSS.escape(t.id)}"], .g-row[data-id="${CSS.escape(t.id)}"]`)
       .forEach((el) => el.classList.add('picked'));
   }
   if (live) {
@@ -519,12 +480,32 @@ $('selCancel').addEventListener('click', clearSelection);
 function highlight(id, on) {
   document.querySelectorAll(`[data-id="${CSS.escape(id)}"]`).forEach((el) => el.classList.toggle('hl', on));
 }
-for (const root of [chart, $('list')]) {
+for (const root of [chart]) {
   root.addEventListener('pointerover', (e) => { const el = e.target.closest('[data-id]'); if (el && !drag) highlight(el.dataset.id, true); });
   root.addEventListener('pointerout', (e) => { const el = e.target.closest('[data-id]'); if (el) highlight(el.dataset.id, false); });
 }
 
 // ---------- 顶栏与面板 ----------
+
+$('titleBtn').addEventListener('click', () => {
+  const dp = $('datePick');
+  try {
+    dp.showPicker();
+  } catch {
+    dp.focus();
+    dp.click();
+  }
+});
+
+const moreBtn = $('moreBtn');
+const moreMenu = $('moreMenu');
+function setMenu(open) {
+  moreMenu.hidden = !open;
+  moreBtn.setAttribute('aria-expanded', String(open));
+}
+moreBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(moreMenu.hidden); });
+document.addEventListener('click', (e) => { if (!moreMenu.hidden && !e.target.closest('.more')) setMenu(false); });
+moreMenu.addEventListener('click', (e) => { if (e.target.closest('.pop-item')) setMenu(false); });
 
 const step = () => (store.state.settings.view === 'week' ? 7 : 1);
 const goTo = (d) => { selected = d; render(); };
@@ -580,6 +561,10 @@ document.addEventListener('keydown', (e) => {
     undo();
     return;
   }
+  if (e.key === 'Escape' && !moreMenu.hidden) {
+    setMenu(false);
+    return;
+  }
   if (e.key === 'Escape' && selection && !editor.open) {
     clearSelection();
     return;
@@ -608,7 +593,7 @@ if ('ResizeObserver' in window) new ResizeObserver(() => { if (!drag) markNarrow
 
 const flashIds = new Set();
 function flash() {
-  flashIds.forEach((id) => document.querySelectorAll(`.g-bar[data-id="${CSS.escape(id)}"], .item[data-id="${CSS.escape(id)}"]`)
+  flashIds.forEach((id) => document.querySelectorAll(`.g-bar[data-id="${CSS.escape(id)}"], .g-row[data-id="${CSS.escape(id)}"]`)
     .forEach((el) => el.classList.add('flash')));
 }
 store.subscribe(() => requestAnimationFrame(flash));

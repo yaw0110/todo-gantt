@@ -4,58 +4,54 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>时段待办</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f6bed'/%3E%3Crect x='6' y='8' width='14' height='4' rx='2' fill='white'/%3E%3Crect x='11' y='14' width='15' height='4' rx='2' fill='white' opacity='.8'/%3E%3Crect x='8' y='20' width='10' height='4' rx='2' fill='white' opacity='.6'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235b5bd6'/%3E%3Crect x='6' y='8' width='14' height='4' rx='2' fill='white'/%3E%3Crect x='11' y='14' width='15' height='4' rx='2' fill='white' opacity='.8'/%3E%3Crect x='8' y='20' width='10' height='4' rx='2' fill='white' opacity='.6'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="src/styles.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">时段待办</div>
+    <div class="nav">
+      <button type="button" id="prevBtn" class="icon" aria-label="上一天">‹</button>
+      <button type="button" id="titleBtn" class="title" title="选择日期"><span id="dayTitle"></span><small id="daySub"></small></button>
+      <button type="button" id="nextBtn" class="icon" aria-label="下一天">›</button>
+      <input type="date" id="datePick" class="visually-hidden" tabindex="-1" aria-hidden="true">
+      <button type="button" id="todayBtn" class="ghost">今天</button>
+    </div>
+    <div class="spacer"></div>
     <div class="seg" role="group" aria-label="视图">
       <button type="button" data-view="day">日</button>
       <button type="button" data-view="week">周</button>
     </div>
-    <div class="datenav">
-      <button type="button" id="prevBtn" aria-label="上一天">‹</button>
-      <button type="button" id="todayBtn">今天</button>
-      <button type="button" id="nextBtn" aria-label="下一天">›</button>
-      <input type="date" id="datePick" aria-label="选择日期">
-      <span id="rangeLabel" class="range-label"></span>
-    </div>
-    <div class="spacer"></div>
-    <div class="tools">
-      <button type="button" id="fullDayBtn" aria-pressed="false" title="横轴显示 0–24 点">全天</button>
-      <button type="button" id="exportBtn" title="导出为 JSON 文件">导出</button>
-      <button type="button" id="importBtn" title="从 JSON 文件导入（按 id 合并）">导入</button>
-      <input type="file" id="importFile" accept="application/json,.json" hidden>
-      <label class="palette-pick" title="甘特图配色">配色
-        <select id="paletteSel">
-          <option value="morandi">莫兰迪</option>
-          <option value="fresh">清新</option>
-          <option value="vivid">鲜明</option>
-        </select>
-      </label>
-      <button type="button" id="themeBtn" title="切换主题">主题</button>
+    <div class="more">
+      <button type="button" id="moreBtn" class="icon" aria-haspopup="true" aria-expanded="false" title="更多">⋯</button>
+      <div id="moreMenu" class="popover" role="menu" hidden>
+        <label class="pop-row">配色
+          <select id="paletteSel">
+            <option value="morandi">莫兰迪</option>
+            <option value="fresh">清新</option>
+            <option value="vivid">鲜明</option>
+          </select>
+        </label>
+        <button type="button" id="themeBtn" class="pop-item">主题：跟随系统</button>
+        <button type="button" id="fullDayBtn" class="pop-item" aria-pressed="false">显示全天 0–24 点</button>
+        <hr>
+        <button type="button" id="postponeBtn" class="pop-item">未完成的顺延到明天</button>
+        <button type="button" id="undoBtn" class="pop-item">撤销 <kbd>⌘Z</kbd></button>
+        <hr>
+        <button type="button" id="importBtn" class="pop-item">导入…</button>
+        <button type="button" id="exportBtn" class="pop-item">导出…</button>
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+      </div>
     </div>
   </header>
 
   <div id="banner" class="banner" hidden></div>
 
-  <main class="layout">
-    <aside class="panel">
-      <h1 id="dayTitle" class="day-title"></h1>
-      <form id="quickForm" class="quick" autocomplete="off">
-        <input id="quickInput" placeholder="明天上午10点 和产品开会 1小时" aria-label="一句话添加">
-        <button type="submit" class="primary">添加</button>
-      </form>
+  <main class="main">
+    <form id="quickForm" class="quick" autocomplete="off">
+      <span class="quick-plus" aria-hidden="true">＋</span>
+      <input id="quickInput" placeholder="添加任务，比如「明天上午10点 和产品开会 1小时」，回车保存" aria-label="一句话添加任务">
       <div id="quickPreview" class="preview" hidden></div>
-      <p id="quickHint" class="hint">直接说：「周三下午3-5点 评审」「晚上八点到十点 看书」「半小时后 打电话」「读书 1.5h #学习」。输入时下方会显示识别结果，回车添加。按 N 聚焦。</p>
-      <div id="stats" class="stats"></div>
-      <ul id="list" class="list"></ul>
-      <div class="panel-actions">
-        <button type="button" id="postponeBtn">未完成的顺延到明天</button>
-        <button type="button" id="undoBtn" title="Ctrl/⌘ + Z">撤销</button>
-      </div>
-    </aside>
+    </form>
     <section class="chart-wrap" aria-label="甘特图">
       <div id="chart"></div>
     </section>
@@ -73,7 +69,7 @@
         <label class="field">结束<input type="time" name="end" step="300"></label>
       </div>
       <label class="field">分类
-        <input name="category" list="catList" maxlength="30" placeholder="工作 / 学习 / 生活 …" autocomplete="off">
+        <input name="category" list="catList" maxlength="30" placeholder="工作 / 学习 / 运动 / 生活" autocomplete="off">
       </label>
       <datalist id="catList"></datalist>
       <label class="field">备注<textarea name="note" rows="3" maxlength="2000"></textarea></label>
@@ -92,7 +88,7 @@
     <span id="selInfo"></span>
     <button type="button" id="selDone">标为完成</button>
     <button type="button" id="selDelete" class="danger-fill">删除</button>
-    <button type="button" id="selCancel">取消</button>
+    <button type="button" id="selCancel" class="ghost">取消</button>
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
 
