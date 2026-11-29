@@ -87,14 +87,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         webView.setValue(false, forKey: "drawsBackground")
 
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1360, height: 860),
+            contentRect: NSRect(x: 0, y: 0, width: 1120, height: 720),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         window.title = "时段待办"
-        window.minSize = NSSize(width: 760, height: 520)
+        window.minSize = NSSize(width: 680, height: 460)
         window.contentView = webView
         window.center()
-        window.setFrameAutosaveName("TodoGanttMain")
+        window.setFrameAutosaveName("TodoGanttWindow") // 换了名字：旧版记住的大窗口不再沿用
+        let zoom = UserDefaults.standard.double(forKey: "pageZoom")
+        if zoom > 0 { webView.pageZoom = zoom }
         window.makeKeyAndOrderFront(nil)
 
         watchDataDir()
@@ -192,6 +194,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     @objc func reloadPage(_ sender: Any?) { webView.reload() }
 
+    // 界面缩放（⌘= / ⌘- / ⌘0），记住上次的比例
+    func setZoom(_ z: CGFloat) {
+        let v = min(1.6, max(0.7, (z * 20).rounded() / 20))
+        webView.pageZoom = v
+        UserDefaults.standard.set(Double(v), forKey: "pageZoom")
+    }
+    @objc func zoomIn(_ sender: Any?) { setZoom(webView.pageZoom + 0.1) }
+    @objc func zoomOut(_ sender: Any?) { setZoom(webView.pageZoom - 0.1) }
+    @objc func zoomReset(_ sender: Any?) { setZoom(1) }
+
     @objc func openDataFolder(_ sender: Any?) { NSWorkspace.shared.activateFileViewerSelecting([dataURL]) }
 
     func item(_ title: String, _ action: Selector?, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command, js: String? = nil) -> NSMenuItem {
@@ -242,6 +254,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         ])
         let reload = item("重新载入", #selector(reloadPage(_:)), "r")
         reload.target = self
+        let zin = item("放大", #selector(zoomIn(_:)), "=")
+        let zout = item("缩小", #selector(zoomOut(_:)), "-")
+        let zreset = item("实际大小", #selector(zoomReset(_:)), "0")
+        [zin, zout, zreset].forEach { $0.target = self }
         add("显示", [
             item("日视图", #selector(js(_:)), "1", js: "setView('day')"),
             item("周视图", #selector(js(_:)), "2", js: "setView('week')"),
@@ -249,6 +265,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             item("今天", #selector(js(_:)), "t", js: "today()"),
             item("上一天 / 上一周", #selector(js(_:)), "[", js: "prev()"),
             item("下一天 / 下一周", #selector(js(_:)), "]", js: "next()"),
+            .separator(),
+            zin,
+            zout,
+            zreset,
             .separator(),
             reload,
             item("进入全屏幕", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),

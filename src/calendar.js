@@ -45,9 +45,10 @@ export function toggleCalendar(host, anchor, { value, onPick, marks = () => fals
     const days = Array.from({ length: 42 }, (_, i) => addDays(start, i));
     el.replaceChildren(
       h('div', { class: 'cal-head' },
-        h('button', { type: 'button', class: 'icon', 'aria-label': '上个月', onclick: () => shift(-1) }, '‹'),
-        h('b', {}, `${y}年${m}月`),
-        h('button', { type: 'button', class: 'icon', 'aria-label': '下个月', onclick: () => shift(1) }, '›')),
+        h('b', {}, `${m}月`, h('span', {}, String(y))),
+        h('button', { type: 'button', class: 'cal-today', onclick: () => pick(today) }, '今天'),
+        h('button', { type: 'button', class: 'cal-nav', 'aria-label': '上个月', onclick: () => shift(-1) }, '‹'),
+        h('button', { type: 'button', class: 'cal-nav', 'aria-label': '下个月', onclick: () => shift(1) }, '›')),
       h('div', { class: 'cal-grid' },
         [...'一二三四五六日'].map((w) => h('span', { class: 'cal-w' }, w)),
         days.map((d) => h('button', {
@@ -55,9 +56,7 @@ export function toggleCalendar(host, anchor, { value, onPick, marks = () => fals
           class: ['cal-d', d.slice(0, 7) !== month && 'out', d === today && 'today', d === value && 'sel', marks(d) && 'has'].filter(Boolean).join(' '),
           'aria-label': d,
           onclick: () => pick(d),
-        }, String(Number(d.slice(8)))))),
-      h('div', { class: 'cal-foot' },
-        h('button', { type: 'button', class: 'ghost', onclick: () => pick(today) }, '今天')),
+        }, h('span', {}, String(Number(d.slice(8))))))),
     );
   }
   draw();
