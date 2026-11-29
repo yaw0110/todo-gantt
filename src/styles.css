@@ -697,3 +697,4 @@ dialog { overflow: visible; }
 .cal-d.sel.has::after { display: none; }
 .now-pill.at-start { transform: translateX(-2px); }
 .now-pill.at-end { transform: translateX(calc(-100% + 2px)); }
+.selbar kbd { font: inherit; font-size: 11px; opacity: .7; margin-left: 4px; }

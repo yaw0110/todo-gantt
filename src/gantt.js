@@ -48,7 +48,7 @@ function axis(win, now, showNow) {
     const edge = p < 4 ? ' at-start' : p > 96 ? ' at-end' : '';
     ticks.push(h('span', { class: `now-pill${edge}`, style: { left: `${p}%` } }, formatHM(n)));
   }
-  return h('div', { class: 'g-axis', dataset: { lo, hi }, title: '按住拖动可框选时段：批量删除或标为完成' }, ticks);
+  return h('div', { class: 'g-axis', dataset: { lo, hi }, title: '按住拖动框选时段，回车删除' }, ticks);
 }
 
 function track(date, win, extraClass, children, style) {

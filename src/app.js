@@ -57,7 +57,7 @@ function legend(tasks) {
   const cats = [...new Set(tasks.map((t) => t.category))].sort((a, b) => colorIndex(a) - colorIndex(b) || a.localeCompare(b));
   return h('div', { class: 'legend' },
     cats.length > 1 || cats[0] ? cats.map((c) => h('span', { class: `lg c${colorIndex(c)}` }, h('i'), c || '未分类')) : null,
-    h('span', { class: 'chart-hint' }, '在时间刻度上拖动可框选时段，批量完成或删除'));
+    h('span', { class: 'chart-hint' }, '在时间刻度上拖动框选时段，回车删除'));
 }
 
 /** 横轴窗口：默认 9–22 点，扩到能装下所有任务；看今天时总把「现在」框进去，红线始终可见 */
@@ -615,7 +615,8 @@ document.addEventListener('keydown', (e) => {
     clearSelection();
     return;
   }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && selection && !typing && !editor.open) {
+  // 框选之后：回车 / Delete 直接删除，Esc 取消
+  if ((e.key === 'Enter' || e.key === 'Delete' || e.key === 'Backspace') && selection && !typing && !editor.open && !e.isComposing) {
     e.preventDefault();
     deleteSelection();
     return;
