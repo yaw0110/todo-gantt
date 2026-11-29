@@ -65,7 +65,7 @@ export function addTask(tasks, input = {}, now = new Date()) {
   if (input.category != null) draft.category = String(input.category);
   else if (!draft.category) draft.category = inferCategory(draft.title);
   const task = normalizeTask({
-    ...draft, id: uid(), note: input.note ?? '', done: Boolean(input.done), createdAt: now.getTime(),
+    ...draft, id: uid(), note: input.note ?? '', done: Boolean(input.done), createdAt: now.getTime(), source: input.source,
   });
   if (!task) return fail('任务内容不完整');
   return { tasks: [...tasks, task], task };

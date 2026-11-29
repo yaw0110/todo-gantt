@@ -1,6 +1,7 @@
 // 右侧甘特图：渲染、拖动（平移 / 改两端 / 空白处拖出新建 / 时间刻度框选）、与清单互相高亮
 import { $, h } from '../dom.js';
 import { renderDay, renderWeek, barGeometry, captionGeometry, captionText, fillBarText } from '../gantt.js';
+import { renderReport } from './report.js';
 import {
   DAY_MIN, colorIndex, findConflicts, formatHM, minutesOf, moveRange, rangeFromDrag, resizeEnd, resizeStart,
   tasksOn, toDateKey, viewWindow, weekDays,
@@ -62,6 +63,13 @@ export function setupChart(app, selection) {
 
   function render(now) {
     const { tasks, settings } = app.store.state;
+    if (settings.view === 'report') {
+      renderReport(app, now);
+      lastPlace = 'report';
+      selection.reset();
+      selection.draw();
+      return;
+    }
     const today = toDateKey(now);
     const dayTasks = tasksOn(tasks, app.selected);
     const isWeek = settings.view === 'week';

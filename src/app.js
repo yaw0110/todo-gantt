@@ -19,8 +19,10 @@ const store = createStore(pickStorage());
 
 const app = {
   store,
-  /** 当前看的日期（周视图里是这一天所在的周） */
+  /** 当前看的日期（周视图里是这一天所在的周，报表里是参考日期） */
   selected: toDateKey(new Date()),
+  /** 报表周期：week / month / last7 / last30 */
+  reportPeriod: 'week',
   toast,
   render: () => {},
   openEditor: () => {},

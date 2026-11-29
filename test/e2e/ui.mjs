@@ -96,6 +96,16 @@ export default async function run({ browser, base, ok }) {
   await page.locator('.g-day', { hasText: '周三' }).click();
   ok(await page.locator('.gantt.day').count() === 1 && (await page.locator('#dayTitle').innerText()) === '12月2日', '点周三进入那天');
   await page.click('#todayBtn');
+  // 报表视图
+  await page.click('[data-view=report]');
+  ok(await page.locator('.report .rp-kpi').count() === 4 && (await page.locator('#daySub').innerText()).startsWith('报表'), '报表视图：指标卡与标题');
+  ok((await page.locator('.rp-insights li').count()) >= 3, '报表视图：有结论');
+  await page.locator('.rp-period button', { hasText: '本月' }).click();
+  ok((await page.locator('#dayTitle').innerText()).endsWith('11月30日'), '报表视图：切到本月');
+  await page.locator('.rp-period button', { hasText: '本周' }).click();
+  await page.locator('.rp-day').first().click();
+  ok(await page.locator('.gantt.day').count() === 1, '报表视图：点某天进入日视图');
+  await page.click('#todayBtn').catch(() => {});
   // 刷新后数据还在
   await page.reload();
   await page.waitForSelector('.gantt');

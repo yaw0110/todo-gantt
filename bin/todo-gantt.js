@@ -6,6 +6,7 @@ import { addTask, formatTask, listTasks, parseTaskText, postpone, removeBatch, r
 import { parseDateText } from '../src/nlp.js';
 import { dateLabel, formatDuration, formatHM, toDateKey } from '../src/core.js';
 import { startMcp } from '../src/mcp.js';
+import { REPORT_PERIODS, buildReport, reportMarkdown, reportRange } from '../src/report.js';
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -23,6 +24,7 @@ const HELP = `时段待办 CLI ${VERSION}（数据与 Mac App 共用，App 开�
   todo-gantt rm --ids a1b2,c3d4,写周报 [--dry-run]                        按 id 批量删
   todo-gantt postpone [日期]        把那天未完成的挪到第二天
   todo-gantt parse "一句话"         只预览解析结果，不写入
+  todo-gantt report [week|month|last7|last30] [--date D] [--from D --to D]   分析报表（Markdown；--json 给结构化数据）
   todo-gantt backups                最近的自动快照（每次 CLI / MCP 写入前留一份，保留 30 份）
   todo-gantt restore <快照名>       用某个快照恢复（本身也会先留快照，App 开着时可撤销）
   todo-gantt path                   打印数据文件位置
@@ -69,7 +71,7 @@ try {
   switch (cmd) {
     case 'add': {
       const input = { ...fields(), text: pos.join(' ') || undefined };
-      const r = check(mutate(file, (tasks) => addTask(tasks, input, now)));
+      const r = check(mutate(file, (tasks) => addTask(tasks, { ...input, source: 'cli' }, now)));
       out(`✓ 已添加  ${formatTask(r.task, now)}`, taskJSON(r.task, now));
       break;
     }
@@ -132,6 +134,23 @@ try {
       const r = check(parseTaskText(tasks, pos.join(' '), { now, baseDate: base ?? undefined }));
       out(`${dateLabel(r.date)}  ${formatHM(r.start)}–${formatHM(r.end)}（${formatDuration(r.end - r.start)}）  ${r.title}${r.category ? `  #${r.category}${r.categoryInferred ? '（猜的）' : ''}` : ''}`,
         { title: r.title, date: r.date, start: formatHM(r.start), end: formatHM(r.end), category: r.category });
+      break;
+    }
+    case 'report': {
+      const period = pos[0] ?? 'week';
+      if (!(period in REPORT_PERIODS)) die(`周期只能是 ${Object.keys(REPORT_PERIODS).join(' / ')}`);
+      const base = opt.date ? parseDateText(opt.date, now) : toDateKey(now);
+      if (!base) die(`看不懂日期「${opt.date}」`);
+      let range = reportRange(period, base);
+      if (opt.from || opt.to) {
+        const from = parseDateText(opt.from ?? opt.to, now);
+        const to = parseDateText(opt.to ?? opt.from, now);
+        if (!from || !to) die('--from / --to 日期看不懂');
+        range = { from, to };
+      }
+      const r = buildReport(readState(file).tasks, { from: range.from, to: range.to, now });
+      if (opt.json) console.log(JSON.stringify(r, null, 2));
+      else process.stdout.write(reportMarkdown(r));
       break;
     }
     case 'backups': {

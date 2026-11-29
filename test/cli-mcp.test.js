@@ -61,6 +61,11 @@ test('CLI', () => {
   r = run('rm', '--date', 'tomorrow', '--start', '08:00', '--end', '18:30', '--json');
   assert.equal(JSON.parse(r.stdout).removed.length, 3);
   assert.equal(JSON.parse(run('list', 'tomorrow', '--json').stdout).tasks.length, 0);
+  r = run('report', 'week', '--date', 'tomorrow');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^# 时段待办报表/);
+  assert.equal(JSON.parse(run('report', '--json', '--from', 'tomorrow', '--to', 'tomorrow').stdout).range.days, 1);
+  assert.equal(run('report', 'year').status, 1);
   // 自动快照与恢复（放最后：恢复会改数据）
   const snaps = JSON.parse(run('backups', '--json').stdout);
   assert.ok(snaps.length >= 3);
@@ -97,7 +102,7 @@ test('MCP：握手、列工具、增查改删', async (t) => {
   assert.equal(init.result.serverInfo.name, 'todo-gantt');
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
   const names = (await rpc('tools/list')).result.tools.map((t) => t.name);
-  assert.deepEqual(names, ['add_task', 'add_tasks', 'list_tasks', 'update_task', 'complete_task', 'delete_task', 'delete_tasks', 'postpone_unfinished', 'parse_task']);
+  assert.deepEqual(names, ['add_task', 'add_tasks', 'list_tasks', 'update_task', 'complete_task', 'delete_task', 'delete_tasks', 'postpone_unfinished', 'get_report', 'parse_task']);
 
   let r = await call('add_tasks', { tasks: [
     { title: '写周报', date: 'tomorrow', start: '09:00', end: '10:30', category: '工作' },
@@ -119,6 +124,9 @@ test('MCP：握手、列工具、增查改删', async (t) => {
   assert.match(r.content[0].text, /已完成/);
   r = await call('delete_task', { id: listed[1].id.slice(0, 8) });
   assert.match(r.content[0].text, /已删除/);
+  r = await call('get_report', { period: 'week', date: 'tomorrow' });
+  assert.ok(!r.isError && /^# 时段待办报表/.test(r.content[0].text) && /agent/.test(r.content[0].text));
+  assert.ok(readState(path.join(dir, 'data.json')).tasks.every((t) => t.source === 'mcp'));
   r = await call('parse_task', { text: '下周一晚上8点 复盘' });
   assert.match(r.content[0].text, /20:00–21:00/);
   r = await call('delete_tasks', { date: 'tomorrow', start: '08:00', end: '12:00', dry_run: true });

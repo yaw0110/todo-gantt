@@ -322,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         add("显示", [
             item("日视图", #selector(js(_:)), "1", js: "setView('day')"),
             item("周视图", #selector(js(_:)), "2", js: "setView('week')"),
+            item("报表", #selector(js(_:)), "3", js: "setView('report')"),
             .separator(),
             item("今天", #selector(js(_:)), "t", js: "today()"),
             item("上一天 / 上一周", #selector(js(_:)), "[", js: "prev()"),

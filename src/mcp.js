@@ -4,6 +4,7 @@ import { dataFile, mutate, readState } from './datafile.js';
 import { addTask, formatTask, listTasks, parseTaskText, postpone, removeBatch, removeTask, taskJSON, updateTask } from './ops.js';
 import { parseDateText } from './nlp.js';
 import { dateLabel, formatDuration, formatHM, toDateKey } from './core.js';
+import { REPORT_PERIODS, buildReport, reportMarkdown, reportRange } from './report.js';
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_BATCH = 100; // add_tasks 一次最多新建这么多，防止误操作把 App 塞爆
@@ -41,7 +42,7 @@ function makeTools(file, clock = () => new Date()) {
       inputSchema: { type: 'object', properties: taskFields },
       run(args) {
         const now = clock();
-        const r = mutate(file, (tasks) => addTask(tasks, args, now));
+        const r = mutate(file, (tasks) => addTask(tasks, { ...args, source: 'mcp' }, now));
         if (r.error) return err(r.error);
         return text(`已添加：${formatTask(r.task, now)}${json(taskJSON(r.task, now))}`);
       },
@@ -64,7 +65,7 @@ function makeTools(file, clock = () => new Date()) {
         const r = mutate(file, (tasks) => {
           let cur = tasks;
           for (const [i, item] of items.entries()) {
-            const one = addTask(cur, item, now);
+            const one = addTask(cur, { ...item, source: 'mcp' }, now);
             if (one.error) return { error: `第 ${i + 1} 项：${one.error}（全部未写入）` };
             cur = one.tasks;
             added.push(one.task);
@@ -189,6 +190,40 @@ function makeTools(file, clock = () => new Date()) {
         if (!d) return err(`看不懂日期「${args.date}」`);
         const r = mutate(file, (tasks) => postpone(tasks, d));
         return text(r.moved ? `已把 ${dateLabel(d)} 的 ${r.moved} 项未完成任务顺延到 ${dateLabel(r.to)}` : `${dateLabel(d)} 没有未完成的任务`);
+      },
+    },
+    {
+      name: 'get_report',
+      title: '分析报表',
+      description: '一段时间的分析报表：时间按分类分布、计划 vs 完成、完成率、过时未完成、最忙时段、每日趋势、App 与 agent 写入的对比，并和上一周期比较。返回中文结论 + Markdown 报表 + 结构化数据，可直接用来写周报 / 复盘。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          period: { type: 'string', enum: Object.keys(REPORT_PERIODS), description: '周期：week 本周（默认）/ month 本月 / last7 近 7 天 / last30 近 30 天' },
+          date: { type: 'string', description: '参考日期（默认今天），如 2026-11-20 表示那一周 / 那个月' },
+          from: { type: 'string', description: '自定义起始日期（与 to 一起用时忽略 period）' },
+          to: { type: 'string', description: '自定义结束日期' },
+        },
+      },
+      annotations: { readOnlyHint: true },
+      run(args) {
+        const now = clock();
+        const { tasks } = readState(file);
+        const base = args.date ? parseDateText(args.date, now) : toDateKey(now);
+        if (!base) return err(`看不懂日期「${args.date}」`);
+        let range = reportRange(args.period in REPORT_PERIODS ? args.period : 'week', base);
+        if (args.from || args.to) {
+          const from = parseDateText(args.from ?? args.to, now);
+          const to = parseDateText(args.to ?? args.from, now);
+          if (!from || !to) return err('from / to 日期看不懂');
+          range = { from, to };
+        }
+        try {
+          const r = buildReport(tasks, { from: range.from, to: range.to, now });
+          return text(`${reportMarkdown(r)}${json(r)}`);
+        } catch (e) {
+          return err(e.message);
+        }
       },
     },
     {

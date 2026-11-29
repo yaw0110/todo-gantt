@@ -2,6 +2,8 @@
 import { $, h } from '../dom.js';
 import { PALETTES, addDays, dateLabel, mergeTasks, parseState, postponeUnfinished, serializeState, toDateKey, weekDays } from '../core.js';
 import { toggleCalendar } from '../calendar.js';
+import { REPORT_PERIODS, shiftRange } from '../report.js';
+import { currentRange } from './report.js';
 import { saveFile } from '../platform.js';
 
 const THEMES = ['system', 'light', 'dark'];
@@ -27,12 +29,20 @@ export function setupTopbar(app) {
     const md = (d) => dateLabel(d).split(' ')[0];
 
     document.querySelectorAll('.seg [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === settings.view)));
-    $('prevBtn').setAttribute('aria-label', isWeek ? '上一周' : '上一天');
-    $('nextBtn').setAttribute('aria-label', isWeek ? '下一周' : '下一天');
-    $('dayTitle').textContent = isWeek ? `${md(days[0])} – ${md(days[6])}` : md(app.selected);
+    const unit = settings.view === 'report' ? '个周期' : isWeek ? '周' : '天';
+    $('prevBtn').setAttribute('aria-label', `上一${unit}`);
+    $('nextBtn').setAttribute('aria-label', `下一${unit}`);
     const rel = { [today]: '今天', [addDays(today, 1)]: '明天', [addDays(today, -1)]: '昨天' }[app.selected];
-    $('daySub').textContent = isWeek ? (days.includes(today) ? '本周' : '') : [dateLabel(app.selected).split(' ')[1], rel].filter(Boolean).join(' · ');
-    $('todayBtn').hidden = isWeek ? days.includes(today) : app.selected === today;
+    if (settings.view === 'report') {
+      const range = currentRange(app);
+      $('dayTitle').textContent = range.from === range.to ? md(range.from) : `${md(range.from)} – ${md(range.to)}`;
+      $('daySub').textContent = `报表 · ${REPORT_PERIODS[app.reportPeriod]}`;
+      $('todayBtn').hidden = range.from <= today && today <= range.to;
+    } else {
+      $('dayTitle').textContent = isWeek ? `${md(days[0])} – ${md(days[6])}` : md(app.selected);
+      $('daySub').textContent = isWeek ? (days.includes(today) ? '本周' : '') : [dateLabel(app.selected).split(' ')[1], rel].filter(Boolean).join(' · ');
+      $('todayBtn').hidden = isWeek ? days.includes(today) : app.selected === today;
+    }
 
     const theme = settings.theme === 'system' ? null : settings.theme;
     if (root.getAttribute('data-theme') !== theme || root.dataset.palette !== settings.palette) {
@@ -53,8 +63,12 @@ export function setupTopbar(app) {
 
   // 日期导航
   const step = () => (app.store.state.settings.view === 'week' ? 7 : 1);
-  const prev = () => app.goTo(addDays(app.selected, -step()));
-  const next = () => app.goTo(addDays(app.selected, step()));
+  const move = (n) => {
+    if (app.store.state.settings.view === 'report') app.goTo(shiftRange(app.reportPeriod, app.selected, n));
+    else app.goTo(addDays(app.selected, n * step()));
+  };
+  const prev = () => move(-1);
+  const next = () => move(1);
   const today = () => app.goTo(toDateKey(new Date()));
   $('prevBtn').addEventListener('click', prev);
   $('nextBtn').addEventListener('click', next);

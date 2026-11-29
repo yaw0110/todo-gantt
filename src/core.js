@@ -123,6 +123,10 @@ export function uid() {
 }
 
 /** 校验并规整一条任务；不合格返回 null（导入数据时用） */
+/** 任务是谁建的：app（界面里）/ cli / mcp / api（服务接口）。后三者算 agent */
+export const SOURCES = ['app', 'cli', 'mcp', 'api'];
+export const isAgentSource = (s) => s !== 'app';
+
 export function normalizeTask(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const title = String(raw.title ?? '').trim();
@@ -140,6 +144,7 @@ export function normalizeTask(raw) {
     note: String(raw.note ?? '').slice(0, 2000),
     done: Boolean(raw.done),
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
+    source: SOURCES.includes(raw.source) ? raw.source : 'app',
   };
 }
 
@@ -287,7 +292,7 @@ export function parseState(text) {
   }
   const s = Array.isArray(raw) ? {} : raw.settings ?? {};
   const settings = {
-    view: s.view === 'week' ? 'week' : 'day',
+    view: ['week', 'report'].includes(s.view) ? s.view : 'day',
     theme: ['light', 'dark'].includes(s.theme) ? s.theme : 'system',
     fullDay: Boolean(s.fullDay),
     palette: Object.hasOwn(PALETTES, s.palette) ? s.palette : 'morandi',

@@ -33,5 +33,6 @@ export function setupKeys(app, { editor, selection, topbar, quick }) {
     else if (k === 't') topbar.today();
     else if (k === 'd') app.store.setSettings({ view: 'day' });
     else if (k === 'w') app.store.setSettings({ view: 'week' });
+    else if (k === 'r') app.store.setSettings({ view: 'report' });
   });
 }

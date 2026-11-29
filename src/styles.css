@@ -677,3 +677,61 @@ dialog { overflow: visible; }
 .now-pill.at-end { transform: translateX(calc(-100% + 2px)); }
 .selbar kbd { font: inherit; font-size: 11px; opacity: .7; margin-left: 4px; }
 .no-transition *, .no-transition *::before, .no-transition *::after { transition: none !important; }
+
+/* ========== 报表 ========== */
+.report { display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; }
+.rp-head { display: flex; align-items: center; gap: 8px; }
+.rp-period button { padding: 4px 12px; }
+.rp-copy { border-radius: 999px; font-size: 12.5px; color: var(--muted); padding: 4px 12px; }
+.rp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.rp-kpi, .rp-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.rp-kpi { padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rp-kpi small { color: var(--muted); font-size: 12px; }
+.rp-kpi b { font-size: 24px; font-weight: 650; letter-spacing: .3px; font-variant-numeric: tabular-nums; }
+.rp-kpi span { color: var(--muted); font-size: 11.5px; }
+.rp-kpi.up span { color: var(--ok); }
+.rp-kpi.down span, .rp-kpi.warn b { color: var(--danger); }
+.rp-card { padding: 14px 16px; min-width: 0; }
+.rp-card h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+.rp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.rp-insights { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.rp-insights li::marker { color: var(--accent); }
+.rp-empty { color: var(--muted); margin: 0; }
+.rp-bars { display: flex; flex-direction: column; gap: 8px; }
+.rp-bar-row { display: grid; grid-template-columns: minmax(70px, 34%) 1fr auto; align-items: center; gap: 10px; font-size: 12.5px; }
+.rp-name { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-name i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.rp-track { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.rp-track i { display: block; height: 100%; background: var(--c); border-radius: 4px; }
+.rp-val { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; height: 150px; align-items: end; }
+.rp-days.dense { gap: 3px; }
+.rp-day { border: 0; background: none !important; padding: 0; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; min-width: 0; }
+.rp-col { position: relative; flex: 1; width: 100%; max-width: 36px; }
+.rp-col i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 4px 4px 2px 2px; }
+.rp-col .plan, .rp-legend .plan { background: color-mix(in srgb, var(--accent) 18%, var(--surface-2)); }
+.rp-col .done, .rp-legend .done { background: var(--accent); }
+.rp-day:hover .rp-col .plan { background: color-mix(in srgb, var(--accent) 28%, var(--surface-2)); }
+.rp-day small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.rp-legend { display: flex; gap: 14px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.rp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.rp-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.rp-hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; }
+.rp-hour {
+  position: relative;
+  height: 26px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) calc(var(--a) * 100%), var(--surface-2));
+}
+.rp-hour small { position: absolute; top: 30px; left: 0; color: var(--muted); font-size: 10.5px; }
+.rp-hours { margin-bottom: 18px; }
+.rp-overdue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.rp-overdue li { display: flex; gap: 12px; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+.rp-overdue li:hover { background: var(--hover); }
+.rp-overdue span { color: var(--danger); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp-overdue b { font-weight: 500; }
+@media (max-width: 860px) {
+  .rp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rp-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.rp-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
