@@ -112,13 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         switch message.name {
         case "store":
             guard let text = message.body as? String else { return }
-            lastSeen = text
-            do {
-                try text.data(using: .utf8)!.write(to: dataURL, options: .atomic)
-            } catch {
-                NSLog("TodoGantt: 保存失败 \(error)")
-                webView.evaluateJavaScript("window.todoApp && document.getElementById('banner') && (document.getElementById('banner').hidden = false, document.getElementById('banner').textContent = '数据没能写入磁盘：请及时导出备份。')")
-            }
+            save(text)
         case "exportFile":
             guard let body = message.body as? [String: Any], let name = body["name"] as? String,
                   let content = body["content"] as? String else { return }
@@ -134,6 +128,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         default:
             break
         }
+    }
+
+    // ---------- 写文件：与 CLI / MCP 共用锁，且不覆盖还没合并的外部改动 ----------
+
+    /// 与 src/datafile.js 同一把锁（data.json.lock，O_EXCL 创建）；拿不到返回 nil
+    func withDataLock<T>(_ body: () -> T) -> T? {
+        let lockPath = dataURL.path + ".lock"
+        let deadline = Date().addingTimeInterval(2)
+        while true {
+            let fd = open(lockPath, O_CREAT | O_EXCL | O_WRONLY, 0o644)
+            if fd >= 0 {
+                let pid = "\(getpid())"
+                _ = pid.withCString { write(fd, $0, strlen($0)) }
+                close(fd)
+                defer { unlink(lockPath) }
+                return body()
+            }
+            if errno != EEXIST { return body() } // 建不了锁文件（权限等）就不加锁照常写
+            if let attrs = try? FileManager.default.attributesOfItem(atPath: lockPath),
+               let modified = attrs[.modificationDate] as? Date, Date().timeIntervalSince(modified) > 15 {
+                unlink(lockPath) // 上次异常退出留下的锁
+                continue
+            }
+            if Date() > deadline { return nil }
+            usleep(20_000)
+        }
+    }
+
+    func save(_ text: String, attempt: Int = 0) {
+        enum Outcome { case written, conflict(current: String, base: String?), failed(Error) }
+        let outcome = withDataLock { () -> Outcome in
+            let current = try? String(contentsOf: dataURL, encoding: .utf8)
+            // 文件在我们上次看到之后被 CLI / agent 改过、页面还没合并：不能覆盖
+            if let current, current != lastSeen { return .conflict(current: current, base: lastSeen) }
+            do {
+                try text.data(using: .utf8)!.write(to: dataURL, options: .atomic)
+                lastSeen = text
+                return .written
+            } catch {
+                return .failed(error)
+            }
+        }
+        switch outcome {
+        case .written:
+            break
+        case .none:
+            // 锁被 CLI 占着：稍后重试，最多 10 次
+            if attempt < 10 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.save(text, attempt: attempt + 1) }
+            } else {
+                showBanner("数据文件一直被占用，刚才的改动没能写入：请稍后再改一次，或导出备份。")
+            }
+        case .conflict(let current, let base)?:
+            // 交给页面做三方合并（base = 双方共同的起点），合并完页面会再存一次
+            lastSeen = current
+            pendingReload?.cancel()
+            webView.evaluateJavaScript("window.todoApp && window.todoApp.externalUpdate(\(jsString(current)), \(base.map(jsString) ?? "null"), true)")
+        case .failed(let error)?:
+            NSLog("TodoGantt: 保存失败 \(error)")
+            showBanner("数据没能写入磁盘：请及时导出备份。")
+        }
+    }
+
+    func showBanner(_ message: String) {
+        webView.evaluateJavaScript("(b => { if (b) { b.hidden = false; b.textContent = \(jsString(message)); } })(document.getElementById('banner'))")
     }
 
     // ---------- 外部改动：CLI / MCP 写了 data.json 就推给页面 ----------
@@ -152,13 +211,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         pendingReload?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.reloadIfExternal() }
         pendingReload = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+        // 测试钩子：TODO_GANTT_WATCH_DELAY 把发现外部改动的延迟拉长，用来稳定复现「同时写」
+        let delay = Double(env["TODO_GANTT_WATCH_DELAY"] ?? "") ?? 0.15
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     func reloadIfExternal() {
         guard let text = try? String(contentsOf: dataURL, encoding: .utf8), text != lastSeen else { return }
+        let base = lastSeen
         lastSeen = text
-        webView.evaluateJavaScript("window.todoApp && window.todoApp.externalUpdate(\(jsString(text)))")
+        webView.evaluateJavaScript("window.todoApp && window.todoApp.externalUpdate(\(jsString(text)), \(base.map(jsString) ?? "null"))")
     }
 
     // <input type=file> → NSOpenPanel

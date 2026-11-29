@@ -57,7 +57,8 @@ app.render = function render() {
   const cats = [...new Set(store.state.tasks.map((t) => t.category).filter(Boolean))].sort();
   $('catList').replaceChildren(...cats.map((c) => h('option', { value: c })));
   $('banner').hidden = store.saveOk;
-  if (!store.saveOk) $('banner').textContent = '数据没能保存：请及时「导出」备份。';
+  if (store.blocked) $('banner').textContent = '数据文件读不出来，为保护原数据已暂停保存：这里的改动不会写入。请检查 data.json，或用「todo-gantt restore」从备份恢复。';
+  else if (!store.saveOk) $('banner').textContent = '数据没能保存：请及时「导出」备份。';
 };
 
 // 渲染节奏：数据变了就画；每 30 秒刷新一次（状态、红线随时间走）；回到前台时刷新。拖动中不打断。

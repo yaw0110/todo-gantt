@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mutate, readState } from '../src/datafile.js';
+import { listBackups, mutate, readState, restoreBackup } from '../src/datafile.js';
 import { addTask } from '../src/ops.js';
 
 const bin = fileURLToPath(new URL('../bin/todo-gantt.js', import.meta.url));
@@ -24,7 +24,8 @@ test('datafile：不存在时为空、写入原子、并发写不丢', async () 
     spawn(process.execPath, ['-e', script, file]).on('exit', res);
   })));
   assert.equal(readState(file).tasks.length, 10);
-  assert.deepEqual(fs.readdirSync(dir), ['data.json']); // 没留下锁和临时文件
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['backups', 'data.json']); // 没留下锁和临时文件
+  assert.equal(listBackups(file).length, 9); // 第一次写之前文件还不存在，之后每次写前各留一份
   // 文件损坏时拒绝写入
   fs.writeFileSync(file, '{oops');
   assert.throws(() => mutate(file, (ts) => addTask(ts, { title: 'x' })), /损坏/);
@@ -53,17 +54,25 @@ test('CLI', () => {
   r = run('parse', '周三下午3-5点 评审');
   assert.match(r.stdout, /15:00–17:00/);
   assert.match(run('help').stdout, /todo-gantt mcp/);
+
   run('add', '--title', '晚饭', '--date', 'tomorrow', '--start', '18:00', '--end', '19:00');
   r = run('rm', '--date', 'tomorrow', '--start', '08:00', '--end', '18:30', '--dry-run');
   assert.match(r.stdout, /将删除.*3 项/);
   r = run('rm', '--date', 'tomorrow', '--start', '08:00', '--end', '18:30', '--json');
   assert.equal(JSON.parse(r.stdout).removed.length, 3);
   assert.equal(JSON.parse(run('list', 'tomorrow', '--json').stdout).tasks.length, 0);
+  // 自动快照与恢复（放最后：恢复会改数据）
+  const snaps = JSON.parse(run('backups', '--json').stdout);
+  assert.ok(snaps.length >= 3);
+  r = run('restore', snaps[snaps.length - 1].name);
+  assert.match(r.stdout, /已用 .* 恢复，共 1 项/);
+  assert.equal(run('restore', 'nope.json').status, 1);
 });
 
-test('MCP：握手、列工具、增查改删', async () => {
+test('MCP：握手、列工具、增查改删', async (t) => {
   const dir = tmp();
   const child = spawn(process.execPath, [bin, 'mcp'], { env: { ...process.env, TODO_GANTT_DATA_DIR: dir } });
+  t.after(() => child.kill()); // 断言失败也要关掉子进程，否则测试挂住
   let buf = '';
   const waiting = new Map();
   child.stdout.on('data', (d) => {
@@ -116,6 +125,8 @@ test('MCP：握手、列工具、增查改删', async () => {
   assert.match(r.content[0].text, /预览/);
   r = await call('delete_tasks', { date: 'tomorrow' });
   assert.ok(r.isError);
+  r = await call('add_tasks', { tasks: Array.from({ length: 101 }, (_, i) => ({ title: `x${i}` })) });
+  assert.ok(r.isError && /最多新建 100/.test(r.content[0].text));
   r = await call('delete_task', { id: 'nope' });
   assert.ok(r.isError);
   assert.equal((await rpc('nope/method')).error.code, -32601);
@@ -123,4 +134,20 @@ test('MCP：握手、列工具、增查改删', async () => {
   const left = readState(path.join(dir, 'data.json')).tasks;
   assert.deepEqual(left.map((t) => [t.title, t.done]), [['写周报', true]]);
   child.kill();
+});
+
+test('快照：只保留 30 份、可恢复、坏名字拒绝', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'data.json');
+  for (let i = 0; i < 35; i++) mutate(file, (ts) => addTask(ts, { title: `t${i}` }));
+  const list = listBackups(file);
+  assert.equal(list.length, 30);
+  assert.equal(list[0].tasks, 34); // 最新的快照是第 35 次写入前的状态
+  const oldest = list[list.length - 1];
+  const r = restoreBackup(file, oldest.name);
+  assert.equal(r.error, undefined);
+  assert.equal(readState(file).tasks.length, oldest.tasks);
+  assert.equal(listBackups(file)[0].tasks, 35); // 恢复前也留了快照，恢复本身可以反悔
+  assert.ok(restoreBackup(file, '../../etc/passwd').error);
+  assert.ok(restoreBackup(file, 'data-nope.json').error);
 });

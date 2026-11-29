@@ -13,6 +13,7 @@
   - 新的 CLI / MCP 能力先写进 `src/ops.js`，两边一起暴露，补 `test/ops.test.js` 和 `test/cli-mcp.test.js`。
 - 共享常量在 `src/core.js`：`DEFAULT_WINDOW`（横轴 9–22 点）、`DEFAULT_START`、`DEFAULT_DURATION`、`SNAP`、`PALETTES`（配色选项由它生成）。不要在别处再写一遍。
 - 数据位置在 JS 与 Swift 各有一份：`src/datafile.js` 与 `mac/main.swift`（~/Library/Application Support/TodoGantt），存储键 `todo-gantt:v1` 在 `src/store.js`。改一处要同步另一处。存档格式改结构时提高 `core.js` 里的 `STATE_VERSION`，并在 `parseState` 里兼容旧数据。
+- 读写 data.json 的规矩（README「agent 支路的安全设计」）：App（`mac/main.swift` 的 `save`）与 CLI / MCP（`src/datafile.js`）共用 `data.json.lock`；App 写前比对文件、被外部改过就交给页面 `externalUpdate(文件, 上次见到的, true)` 三方合并（`core.mergeThreeWay`）后再写；任何一方读不出文件都不得覆盖它。改动这条链路要补 `test/core.test.js`、`test/store.test.js`、`test/cli-mcp.test.js` 的用例，并用 `TODO_GANTT_WATCH_DELAY` 在 App 里复现一次「同时写」。
 - 用户输入一律走 `textContent`（`src/dom.js` 的 `h()`），不要拼 innerHTML。
 - CSS 类名约定：`is-*` 持续状态（is-done / is-today / is-selected），`s-*` 任务状态（s-done / s-active / s-overdue / s-upcoming），`c0`～`c7` 分类颜色，交互中的临时状态用短名（hl、picked、flash、dragging、narrow）。
 - 日期选择用自绘的 `src/calendar.js`，不要用 `<input type=date>`：在 WKWebView 里系统日历选完不会收起。

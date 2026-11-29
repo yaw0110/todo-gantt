@@ -6,6 +6,7 @@ import { parseDateText } from './nlp.js';
 import { dateLabel, formatDuration, formatHM, toDateKey } from './core.js';
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const MAX_BATCH = 100; // add_tasks 一次最多新建这么多，防止误操作把 App 塞爆
 
 const INSTRUCTIONS = `「时段待办」是用户的 Mac 待办 App：每个任务占一天里的一个时间段，用甘特图展示。
 - 写入后 App 会自动刷新界面，用户可在 App 里撤销。
@@ -13,7 +14,8 @@ const INSTRUCTIONS = `「时段待办」是用户的 Mac 待办 App：每个任�
 - 新建优先用结构化字段（title + date + start + end/duration_minutes）；也可以只给 text，用中文一句话（如「明天上午10点 和产品开会 1小时 #工作」），不确定时先用 parse_task 预览。
 - 常用分类：工作 / 学习 / 运动 / 生活（固定颜色），不填会按标题关键词自动猜。
 - 改 / 删 / 完成任务用 id（list_tasks 返回），也可以用唯一的完整标题。
-- 动手前可先 list_tasks 看当天已有安排，避免时间冲突。`;
+- 动手前可先 list_tasks 看当天已有安排，避免时间冲突。
+- 每次写入前都会自动留快照（数据目录下 backups/），用户可以用 CLI「todo-gantt restore」找回。`;
 
 const taskFields = {
   text: { type: 'string', description: '中文一句话，含日期 / 时间 / 时长 / #分类，如「周三下午3-5点 需求评审 #工作」。给了 text 时下面的字段用于覆盖解析结果' },
@@ -47,7 +49,7 @@ function makeTools(file, clock = () => new Date()) {
     {
       name: 'add_tasks',
       title: '批量新建任务',
-      description: '一次新建多个任务（例如排好一整天的计划）。全部校验通过才写入，任何一条出错都不写。',
+      description: `一次新建多个任务（例如排好一整天的计划），最多 ${MAX_BATCH} 个。全部校验通过才写入，任何一条出错都不写。`,
       inputSchema: {
         type: 'object',
         properties: { tasks: { type: 'array', items: { type: 'object', properties: taskFields }, description: '任务列表，每项字段同 add_task' } },
@@ -57,6 +59,7 @@ function makeTools(file, clock = () => new Date()) {
         const now = clock();
         const items = Array.isArray(args.tasks) ? args.tasks : [];
         if (!items.length) return err('tasks 不能为空');
+        if (items.length > MAX_BATCH) return err(`一次最多新建 ${MAX_BATCH} 个任务，请分批`);
         const added = [];
         const r = mutate(file, (tasks) => {
           let cur = tasks;

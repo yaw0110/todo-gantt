@@ -110,6 +110,21 @@ export default async function run({ browser, base, ok }) {
   ok(await rows() === injected && (await page.locator('#toast span').innerText()).includes('外部写入：新增 1'), '外部写入后自动刷新并提示');
   await page.keyboard.press('Meta+z');
   ok(await rows() === injected - 1, '外部写入可撤销');
+  // 外部写入时 App 里还有没写进文件的改动：三方合并，两边都不丢，并写回
+  const before = await rows();
+  const snap = await page.evaluate(() => {
+    const base = localStorage.getItem('todo-gantt:v1');
+    const theirs = JSON.parse(base);
+    theirs.tasks.push({ id: 'ext-2', title: '外部新任务', date: theirs.tasks[0].date, start: 1260, end: 1300, category: '', note: '', done: false, createdAt: 1 });
+    return { base, theirs: JSON.stringify(theirs) };
+  });
+  await item('读书').click(); // App 里的改动（发生在 base 之后）
+  await page.evaluate(({ base, theirs }) => window.todoApp.externalUpdate(theirs, base, true), snap);
+  ok(await done('读书') && await rows() === before + 1, '三方合并：App 的改动和外部新增都在');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('todo-gantt:v1')).tasks);
+  ok(saved.some((t) => t.id === 'ext-2') && saved.find((t) => t.title === '读书').done, '三方合并：结果已写回');
+  await page.keyboard.press('Meta+z');
+  await item('读书').click();
   // 菜单 ⌘Z（smartUndo）：输入框里撤销文字，其它时候撤销任务
   await item('健身').click();
   ok(await done('健身'), '先把健身标完成');

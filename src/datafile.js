@@ -52,16 +52,63 @@ function writeState(file, state) {
   fs.renameSync(tmp, file);
 }
 
-/** 读 → fn(tasks) → 有变化就写回；fn 返回 { tasks, ... } 或 { error } */
+const BACKUP_KEEP = 30;
+let snapshotSeq = 0;
+export const backupDir = (file) => path.join(path.dirname(file), 'backups');
+
+/** 写入前把当前文件留一份快照（backups/data-时间.json），只保留最近 30 份 */
+function snapshot(file) {
+  if (!fs.existsSync(file)) return;
+  const dir = backupDir(file);
+  fs.mkdirSync(dir, { recursive: true });
+  // 同一毫秒可能写好几次：名字里带进程号和序号，按名字排序即新旧顺序
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  snapshotSeq = (snapshotSeq + 1) % 10000;
+  fs.copyFileSync(file, path.join(dir, `data-${stamp}-${String(snapshotSeq).padStart(4, '0')}-${process.pid}.json`));
+  const all = listBackups(file);
+  for (const old of all.slice(BACKUP_KEEP)) fs.rmSync(path.join(dir, old.name), { force: true });
+}
+
+/** 快照列表，新的在前：[{ name, time, tasks }]（tasks 为 null 表示读不出来） */
+export function listBackups(file) {
+  const dir = backupDir(file);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir)
+    .filter((n) => /^data-.*\.json$/.test(n))
+    .sort()
+    .reverse()
+    .map((name) => {
+      const p = path.join(dir, name);
+      let tasks = null;
+      try {
+        tasks = readState(p).tasks.length;
+      } catch { /* 坏快照 */ }
+      return { name, time: fs.statSync(p).mtime, tasks };
+    });
+}
+
+/** 读 → fn(tasks) → 有变化就先快照再写回；fn 返回 { tasks, ... } 或 { error } */
 export function mutate(file, fn) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const unlock = lock(file);
   try {
     const state = readState(file);
     const r = fn(state.tasks);
-    if (!r.error && r.tasks && r.tasks !== state.tasks) writeState(file, { ...state, tasks: r.tasks });
+    if (!r.error && r.tasks && r.tasks !== state.tasks) {
+      snapshot(file);
+      writeState(file, { ...state, tasks: r.tasks });
+    }
     return r;
   } finally {
     unlock();
   }
+}
+
+/** 用某个快照里的任务替换当前任务（本身也是一次普通写入：先快照、App 里可撤销） */
+export function restoreBackup(file, name) {
+  if (!/^data-[\w-]+\.json$/.test(name)) return { error: `快照名不对：${name}` };
+  const p = path.join(backupDir(file), name);
+  if (!fs.existsSync(p)) return { error: `没有这个快照：${name}` };
+  const from = readState(p);
+  return mutate(file, () => ({ tasks: from.tasks, restored: from.tasks.length }));
 }

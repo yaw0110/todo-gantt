@@ -108,3 +108,24 @@ test('存档解析与合并', () => {
   assert.ok(C.colorIndex('工作') >= 1 && C.colorIndex('工作') < C.PALETTE_SIZE);
   assert.equal(C.colorIndex(''), 0);
 });
+
+test('三方合并：App 与 agent 同时改', () => {
+  const t = (id, title, extra = {}) => ({ id, title, date: '2026-11-30', start: 540, end: 600, category: '', note: '', done: false, ...extra });
+  const base = [t('a', 'A'), t('b', 'B'), t('c', 'C'), t('d', 'D')];
+  const ours = [t('a', 'A', { done: true }), t('b', 'B'), t('d', 'D2'), t('o', '我方新增')]; // 改 a、删 c、改 d、加 o
+  const theirs = [t('a', 'A'), t('b', 'B', { start: 600, end: 660 }), t('c', 'C'), t('t', '对方新增')]; // 改 b、删 d、加 t
+  const m = C.mergeThreeWay(base, ours, theirs);
+  const byId = Object.fromEntries(m.map((x) => [x.id, x]));
+  assert.equal(byId.a.done, true); // 只有我方改 → 取我方
+  assert.equal(byId.b.start, 600); // 只有对方改 → 取对方
+  assert.equal(byId.c, undefined); // 我方删、对方没动 → 删
+  assert.equal(byId.d.title, 'D2'); // 我方改、对方删 → 保留改过的
+  assert.ok(byId.o && byId.t); // 两边新增都在
+  assert.equal(m.length, 5);
+  // 双方都改同一个 → 以 App 为准
+  const both = C.mergeThreeWay([t('x', 'X')], [t('x', '我改')], [t('x', '它改')]);
+  assert.equal(both[0].title, '我改');
+  // 我方没有未同步的改动 → 结果就是对方
+  assert.ok(C.sameTaskList(C.mergeThreeWay(base, base, theirs), theirs));
+  assert.ok(!C.sameTaskList(base, theirs));
+});

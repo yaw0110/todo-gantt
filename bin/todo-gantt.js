@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 时段待办 CLI：读写 Mac App 的数据文件；`todo-gantt mcp` 以 MCP 服务运行。
 import fs from 'node:fs';
-import { dataFile, mutate, readState } from '../src/datafile.js';
+import { backupDir, dataFile, listBackups, mutate, readState, restoreBackup } from '../src/datafile.js';
 import { addTask, formatTask, listTasks, parseTaskText, postpone, removeBatch, removeTask, taskJSON, updateTask } from '../src/ops.js';
 import { parseDateText } from '../src/nlp.js';
 import { dateLabel, formatDuration, formatHM, toDateKey } from '../src/core.js';
@@ -23,6 +23,8 @@ const HELP = `时段待办 CLI ${VERSION}（数据与 Mac App 共用，App 开�
   todo-gantt rm --ids a1b2,c3d4,写周报 [--dry-run]                        按 id 批量删
   todo-gantt postpone [日期]        把那天未完成的挪到第二天
   todo-gantt parse "一句话"         只预览解析结果，不写入
+  todo-gantt backups                最近的自动快照（每次 CLI / MCP 写入前留一份，保留 30 份）
+  todo-gantt restore <快照名>       用某个快照恢复（本身也会先留快照，App 开着时可撤销）
   todo-gantt path                   打印数据文件位置
   todo-gantt mcp                    以 MCP（stdio）服务运行，给 agent 用
 
@@ -130,6 +132,18 @@ try {
       const r = check(parseTaskText(tasks, pos.join(' '), { now, baseDate: base ?? undefined }));
       out(`${dateLabel(r.date)}  ${formatHM(r.start)}–${formatHM(r.end)}（${formatDuration(r.end - r.start)}）  ${r.title}${r.category ? `  #${r.category}${r.categoryInferred ? '（猜的）' : ''}` : ''}`,
         { title: r.title, date: r.date, start: formatHM(r.start), end: formatHM(r.end), category: r.category });
+      break;
+    }
+    case 'backups': {
+      const list = listBackups(file);
+      const fmt = (b) => `${b.name}  ${b.time.toLocaleString('zh-CN', { hour12: false })}  ${b.tasks == null ? '（读不出来）' : `${b.tasks} 项`}`;
+      out(list.length ? `${backupDir(file)}\n${list.map(fmt).join('\n')}` : '还没有快照（CLI / MCP 写入前才会留）', list);
+      break;
+    }
+    case 'restore': {
+      if (!pos[0]) die('要指定快照名，见 todo-gantt backups');
+      const r = check(restoreBackup(file, pos[0]));
+      out(`✓ 已用 ${pos[0]} 恢复，共 ${r.restored} 项`, { restored: r.restored, from: pos[0] });
       break;
     }
     case 'path':

@@ -65,6 +65,7 @@ todo-gantt rm --date 今天 --start 9:00 --end 12:00 [--week] [--dry-run]    # �
 todo-gantt rm --date 明天 --whole-day [--dry-run]                          # 删整天
 todo-gantt rm --ids a1b2,c3d4,写周报 [--dry-run]                           # 按 id 批量删
 todo-gantt postpone [日期]          todo-gantt parse "一句话"              # 顺延未完成 / 只预览解析
+todo-gantt backups                  todo-gantt restore <快照名>             # 自动快照列表 / 从快照恢复
 todo-gantt path                     todo-gantt mcp                         # 数据文件位置 / 以 MCP 服务运行
 todo-gantt --help                   todo-gantt --version
 ```
@@ -78,7 +79,7 @@ todo-gantt --help                   todo-gantt --version
 | 工具 | 参数 | 作用 |
 |---|---|---|
 | `add_task` | `text`，或 `title` + `date` `start` `end` / `duration_minutes` `category` `note` | 新建一个任务 |
-| `add_tasks` | `tasks: [...]`（每项同上） | 批量新建，全部校验通过才写入 |
+| `add_tasks` | `tasks: [...]`（每项同上，最多 100 条） | 批量新建，全部校验通过才写入 |
 | `list_tasks` | `date` `week` `from` `to` `include_done` | 查某天 / 整周 / 日期区间 |
 | `update_task` | `id`（或前缀 / 唯一标题）、`where_date`，及要改的字段、`done` | 修改；只给 `start` 时整体平移 |
 | `complete_task` | `id`、`done`（默认 true） | 标记完成 / 取消完成 |
@@ -96,9 +97,19 @@ codex mcp add todo-gantt -- node ~/github/todo-gantt/bin/todo-gantt.js mcp      
 
 pi 不走 MCP，装好 CLI 后直接让它调用 `todo-gantt`。
 
+### agent 支路的安全设计
+
+CLI / MCP 是 agent 单独启动的进程，和 App 只在 `data.json` 这一个文件上交汇；它们崩溃、没装都不影响 App。交汇点上的保护：
+
+- **同一把锁**：App 和 CLI / MCP 写文件都要先拿 `data.json.lock`，写入是「临时文件 + 改名」，不会读到半个文件。
+- **不覆盖没合并的改动**：App 写之前先比对文件是否被外部改过；改过就不写，先把 App 里的改动和文件里的改动做三方合并（只改一边取那边；两边都改同一个任务以 App 为准；一边删一边改则保留改过的），再写回。外部改动推进 App 时也同样合并。
+- **坏文件不覆盖**：App 读不出存档时进入只读保护（横幅提示，不写回）；CLI / MCP 遇到坏文件直接拒绝。
+- **写前快照**：CLI / MCP 每次写入前把旧文件存进 `backups/`（保留 30 份），`todo-gantt backups` 查看、`todo-gantt restore <名字>` 恢复。App 开着时 agent 的每次写入还能在 App 里撤销。
+- **能力收窄**：MCP 只有任务增删改查，不接受路径参数、不执行命令、不联网；批量新建一次最多 100 条，删整天必须显式 `whole_day=true`，可先 `dry_run`。agent 写入的文字在 App 里只当文本显示。
+
 ## 数据
 
-App 的数据在 `~/Library/Application Support/TodoGantt/data.json`（每次启动先备份成 `data.backup.json`）；浏览器调试时存在 `localStorage` 的 `todo-gantt:v1`。格式：
+App 的数据在 `~/Library/Application Support/TodoGantt/data.json`（每次启动先备份成 `data.backup.json`，CLI / MCP 写入前的快照在同目录 `backups/`）；浏览器调试时存在 `localStorage` 的 `todo-gantt:v1`。格式：
 
 ```json
 { "version": 1,

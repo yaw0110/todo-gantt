@@ -28,15 +28,18 @@ export function createStore(storage = globalThis.localStorage) {
   const io = safeStorage(storage);
   const saved = io.get();
   const parsed = saved ? parseState(saved) : null;
+  // 存档在但读不出来（被改坏了）：进只读保护，绝不把它覆盖成空数据
+  const blocked = Boolean(parsed?.error);
   let state = {
     tasks: parsed && !parsed.error ? parsed.tasks : [],
     settings: { ...DEFAULT_SETTINGS, ...(parsed && !parsed.error ? parsed.settings : {}) },
   };
   const undoStack = [];
   const listeners = new Set();
-  let lastSaveOk = true;
+  let lastSaveOk = !blocked;
 
   const persist = () => {
+    if (blocked) return;
     lastSaveOk = io.set(serializeState(state));
   };
   const emit = () => listeners.forEach((fn) => fn(state));
@@ -47,6 +50,10 @@ export function createStore(storage = globalThis.localStorage) {
     },
     get saveOk() {
       return lastSaveOk;
+    },
+    /** 存档读不出来、已暂停保存 */
+    get blocked() {
+      return blocked;
     },
     subscribe(fn) {
       listeners.add(fn);
@@ -81,12 +88,20 @@ export function createStore(storage = globalThis.localStorage) {
       emit();
       return true;
     },
-    /** 数据文件被外部（CLI / agent）改了：换成新列表，进撤销栈，但不回写（文件里已经是它） */
-    replaceTasks(tasks) {
+    /**
+     * 数据文件被外部（CLI / agent）改了：换成新列表，进撤销栈。
+     * 默认不回写（文件里已经是它）；和 App 里未同步的改动合并过时传 persist: true 写回合并结果。
+     */
+    replaceTasks(tasks, { persist: write = false } = {}) {
       undoStack.push(state.tasks);
       if (undoStack.length > UNDO_LIMIT) undoStack.shift();
       state = { ...state, tasks };
+      if (write) persist();
       emit();
+    },
+    /** 把当前状态再写一次（外部合并后用） */
+    save() {
+      persist();
     },
     /** 视图设置，不进撤销栈 */
     setSettings(patch) {
