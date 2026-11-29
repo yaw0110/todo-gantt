@@ -251,26 +251,21 @@ function makeTools(file, clock = () => new Date()) {
   ];
 }
 
-export function startMcp({ version, file = dataFile(), input = process.stdin, output = process.stdout } = {}) {
+/**
+ * MCP 消息处理（与传输无关）：handle(JSON-RPC 消息) → 回复对象，通知返回 null。
+ * stdio（本机 agent）与 HTTP（服务里的 /mcp，远程 agent）共用。
+ */
+export function createMcpHandler({ version, file = dataFile() } = {}) {
   const tools = makeTools(file);
-  const send = (msg) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...msg })}\n`);
-  const rl = readline.createInterface({ input, crlfDelay: Infinity });
-  rl.on('line', (line) => {
-    if (!line.trim()) return;
-    let msg;
-    try {
-      msg = JSON.parse(line);
-    } catch {
-      send({ id: null, error: { code: -32700, message: 'Parse error' } });
-      return;
-    }
+  const reply = (id, body) => ({ jsonrpc: '2.0', id, ...body });
+  return function handle(msg) {
+    if (!msg || typeof msg !== 'object') return reply(null, { error: { code: -32600, message: 'Invalid Request' } });
     const { id, method, params } = msg;
-    if (id === undefined || id === null) return; // 通知，不回
+    if (id === undefined || id === null) return null; // 通知，不回
     try {
       if (method === 'initialize') {
         const asked = params?.protocolVersion;
-        send({
-          id,
+        return reply(id, {
           result: {
             protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
             capabilities: { tools: { listChanged: false } },
@@ -278,23 +273,39 @@ export function startMcp({ version, file = dataFile(), input = process.stdin, ou
             instructions: INSTRUCTIONS,
           },
         });
-      } else if (method === 'ping') {
-        send({ id, result: {} });
-      } else if (method === 'tools/list') {
-        send({ id, result: { tools: tools.map(({ run, ...t }) => t) } });
-      } else if (method === 'tools/call') {
-        const tool = tools.find((t) => t.name === params?.name);
-        if (!tool) send({ id, error: { code: -32602, message: `未知工具：${params?.name}` } });
-        else send({ id, result: tool.run(params.arguments ?? {}) });
-      } else if (method === 'resources/list' || method === 'prompts/list') {
-        send({ id, result: method === 'resources/list' ? { resources: [] } : { prompts: [] } });
-      } else {
-        send({ id, error: { code: -32601, message: `Method not found: ${method}` } });
       }
+      if (method === 'ping') return reply(id, { result: {} });
+      if (method === 'tools/list') return reply(id, { result: { tools: tools.map(({ run, ...t }) => t) } });
+      if (method === 'tools/call') {
+        const tool = tools.find((t) => t.name === params?.name);
+        if (!tool) return reply(id, { error: { code: -32602, message: `未知工具：${params?.name}` } });
+        return reply(id, { result: tool.run(params.arguments ?? {}) });
+      }
+      if (method === 'resources/list') return reply(id, { result: { resources: [] } });
+      if (method === 'prompts/list') return reply(id, { result: { prompts: [] } });
+      return reply(id, { error: { code: -32601, message: `Method not found: ${method}` } });
     } catch (e) {
-      if (method === 'tools/call') send({ id, result: err(`出错：${e.message}`) });
-      else send({ id, error: { code: -32603, message: e.message } });
+      if (method === 'tools/call') return reply(id, { result: err(`出错：${e.message}`) });
+      return reply(id, { error: { code: -32603, message: e.message } });
     }
+  };
+}
+
+/** stdio 传输：一行一条 JSON-RPC */
+export function startMcp({ version, file = dataFile(), input = process.stdin, output = process.stdout } = {}) {
+  const handle = createMcpHandler({ version, file });
+  const rl = readline.createInterface({ input, crlfDelay: Infinity });
+  rl.on('line', (line) => {
+    if (!line.trim()) return;
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      output.write(`${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })}\n`);
+      return;
+    }
+    const res = handle(msg);
+    if (res) output.write(`${JSON.stringify(res)}\n`);
   });
   return rl;
 }

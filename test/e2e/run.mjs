@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const SUITES = ['ui', 'calendar'];
+const SUITES = ['ui', 'calendar', 'server'];
 
 async function loadPlaywright() {
   const dir = process.env.PLAYWRIGHT_CORE;

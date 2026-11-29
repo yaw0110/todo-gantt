@@ -6,6 +6,7 @@ import { addTask, formatTask, listTasks, parseTaskText, postpone, removeBatch, r
 import { parseDateText } from '../src/nlp.js';
 import { dateLabel, formatDuration, formatHM, toDateKey } from '../src/core.js';
 import { startMcp } from '../src/mcp.js';
+import { startServer } from '../server/index.js';
 import { REPORT_PERIODS, buildReport, reportMarkdown, reportRange } from '../src/report.js';
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -29,6 +30,7 @@ const HELP = `时段待办 CLI ${VERSION}（数据与 Mac App 共用，App 开�
   todo-gantt restore <快照名>       用某个快照恢复（本身也会先留快照，App 开着时可撤销）
   todo-gantt path                   打印数据文件位置
   todo-gantt mcp                    以 MCP（stdio）服务运行，给 agent 用
+  todo-gantt serve [--port 8080] [--host 0.0.0.0]   启动服务（多端同步 + 远程 MCP，Docker 里就是它）
 
 通用选项：--json 输出 JSON；环境变量 TODO_GANTT_DATA_DIR 换数据目录（默认 ~/Library/Application Support/TodoGantt）
 id 可以只写前 4 位以上；日期可写 YYYY-MM-DD / today / tomorrow / 今天 / 明天 / 周三 / 下周一 / 12月1号`;
@@ -170,6 +172,9 @@ try {
       break;
     case 'mcp':
       startMcp({ version: VERSION, file });
+      break;
+    case 'serve':
+      startServer({ version: VERSION, port: Number(opt.port || process.env.PORT || 8080), host: opt.host || process.env.HOST || '0.0.0.0' });
       break;
     case 'help':
     case '--help':

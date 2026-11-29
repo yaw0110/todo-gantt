@@ -2,7 +2,7 @@
 // 各模块只通过 app（store、当前日期、几个动作）互相协作，互不直接 import。
 import { $, h } from './dom.js';
 import { createStore } from './store.js';
-import { native, notifyReady, pickStorage } from './platform.js';
+import { connectRemote, native, notifyReady, pickStorage, server } from './platform.js';
 import { normalizeTask, tasksOn, toDateKey } from './core.js';
 import { toast } from './ui/toast.js';
 import { renderSidebar } from './ui/sidebar.js';
@@ -15,6 +15,7 @@ import { setupKeys } from './ui/keys.js';
 import { setupExternal } from './ui/external.js';
 
 if (native) document.documentElement.classList.add('native');
+if (server) document.documentElement.classList.add('server');
 const store = createStore(pickStorage());
 
 const app = {
@@ -49,6 +50,16 @@ const externalUpdate = setupExternal(app);
 setupKeys(app, { editor, selection, topbar, quick });
 app.openEditor = editor.open;
 
+// 服务模式：外部改动（agent、其它设备）推进来走同一套三方合并；连不上时提示
+let syncStatus = 'ok';
+connectRemote({
+  onExternal: (text, base, mustSave) => externalUpdate(text, base, mustSave),
+  onStatus: (status, detail) => {
+    syncStatus = status === 'error' ? `error:${detail ?? ''}` : status;
+    app.render();
+  },
+});
+
 app.render = function render() {
   const now = new Date();
   const dayTasks = tasksOn(store.state.tasks, app.selected);
@@ -58,8 +69,10 @@ app.render = function render() {
   quick.updatePreview();
   const cats = [...new Set(store.state.tasks.map((t) => t.category).filter(Boolean))].sort();
   $('catList').replaceChildren(...cats.map((c) => h('option', { value: c })));
-  $('banner').hidden = store.saveOk;
-  if (store.blocked) $('banner').textContent = '数据文件读不出来，为保护原数据已暂停保存：这里的改动不会写入。请检查 data.json，或用「todo-gantt restore」从备份恢复。';
+  $('banner').hidden = store.saveOk && syncStatus === 'ok';
+  if (syncStatus === 'offline') $('banner').textContent = '连不上服务：改动先留在这个页面里，恢复连接后自动同步（先别关页面）。';
+  else if (syncStatus.startsWith('error:')) $('banner').textContent = `服务拒绝了这次保存：${syncStatus.slice(6)}`;
+  else if (store.blocked) $('banner').textContent = '数据文件读不出来，为保护原数据已暂停保存：这里的改动不会写入。请检查 data.json，或用「todo-gantt restore」从备份恢复。';
   else if (!store.saveOk) $('banner').textContent = '数据没能保存：请及时「导出」备份。';
 };
 
