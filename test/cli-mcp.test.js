@@ -53,6 +53,12 @@ test('CLI', () => {
   r = run('parse', '周三下午3-5点 评审');
   assert.match(r.stdout, /15:00–17:00/);
   assert.match(run('help').stdout, /todo-gantt mcp/);
+  run('add', '--title', '晚饭', '--date', 'tomorrow', '--start', '18:00', '--end', '19:00');
+  r = run('rm', '--date', 'tomorrow', '--start', '08:00', '--end', '18:30', '--dry-run');
+  assert.match(r.stdout, /将删除.*3 项/);
+  r = run('rm', '--date', 'tomorrow', '--start', '08:00', '--end', '18:30', '--json');
+  assert.equal(JSON.parse(r.stdout).removed.length, 3);
+  assert.equal(JSON.parse(run('list', 'tomorrow', '--json').stdout).tasks.length, 0);
 });
 
 test('MCP：握手、列工具、增查改删', async () => {
@@ -82,7 +88,7 @@ test('MCP：握手、列工具、增查改删', async () => {
   assert.equal(init.result.serverInfo.name, 'todo-gantt');
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
   const names = (await rpc('tools/list')).result.tools.map((t) => t.name);
-  assert.deepEqual(names, ['add_task', 'add_tasks', 'list_tasks', 'update_task', 'complete_task', 'delete_task', 'postpone_unfinished', 'parse_task']);
+  assert.deepEqual(names, ['add_task', 'add_tasks', 'list_tasks', 'update_task', 'complete_task', 'delete_task', 'delete_tasks', 'postpone_unfinished', 'parse_task']);
 
   let r = await call('add_tasks', { tasks: [
     { title: '写周报', date: 'tomorrow', start: '09:00', end: '10:30', category: '工作' },
@@ -106,6 +112,10 @@ test('MCP：握手、列工具、增查改删', async () => {
   assert.match(r.content[0].text, /已删除/);
   r = await call('parse_task', { text: '下周一晚上8点 复盘' });
   assert.match(r.content[0].text, /20:00–21:00/);
+  r = await call('delete_tasks', { date: 'tomorrow', start: '08:00', end: '12:00', dry_run: true });
+  assert.match(r.content[0].text, /预览/);
+  r = await call('delete_tasks', { date: 'tomorrow' });
+  assert.ok(r.isError);
   r = await call('delete_task', { id: 'nope' });
   assert.ok(r.isError);
   assert.equal((await rpc('nope/method')).error.code, -32601);

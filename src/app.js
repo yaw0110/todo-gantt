@@ -3,7 +3,7 @@ import { createStore } from './store.js';
 import { parseQuickAdd } from './nlp.js';
 import { renderDay, renderWeek, barGeometry, captionGeometry, captionText, fillBarText } from './gantt.js';
 import {
-  DAY_MIN, STATUS_LABEL, addDays, colorIndex, dateLabel, findConflicts, formatDuration, formatHM, isValidDateKey,
+  DAY_MIN, SNAP, STATUS_LABEL, addDays, clamp, colorIndex, dateLabel, snap, tasksInRange, findConflicts, formatDuration, formatHM, isValidDateKey,
   mergeTasks, minutesOf, moveRange, normalizeTask, parseHM, parseState, postponeUnfinished,
   rangeFromDrag, resizeEnd, resizeStart, serializeState, suggestStart, summarize, taskStatus, tasksOn, toDateKey,
   uid, viewWindow, weekDays,
@@ -54,8 +54,9 @@ function applyTheme() {
 /** 图例：当前视图里出现的分类各是什么颜色 */
 function legend(tasks) {
   const cats = [...new Set(tasks.map((t) => t.category))].sort((a, b) => colorIndex(a) - colorIndex(b) || a.localeCompare(b));
-  if (!cats.length) return null;
-  return h('div', { class: 'legend' }, cats.map((c) => h('span', { class: `lg c${colorIndex(c)}` }, h('i'), c || '未分类')));
+  return h('div', { class: 'legend' },
+    cats.map((c) => h('span', { class: `lg c${colorIndex(c)}` }, h('i'), c || '未分类')),
+    h('span', { class: 'chart-hint' }, '提示：在顶部时间轴上按住拖动，可框选时段批量删除 / 标为完成'));
 }
 
 /** 横轴窗口：默认 9–22 点，扩到能装下所有任务；「现在」离得不远（3 小时内）时也框进去，半夜就不硬拉长 */
@@ -105,8 +106,11 @@ function render() {
   const place = `${settings.view}|${selected}|${settings.fullDay}`;
   if (place !== lastPlace) {
     lastPlace = place;
+    selection = null;
     scrollToFocus(isWeek ? days.includes(today) : selected === today, dayTasks, now);
   }
+
+  drawSelection();
 
   const cats = [...new Set(tasks.map((t) => t.category).filter(Boolean))].sort();
   $('catList').replaceChildren(...cats.map((c) => h('option', { value: c })));
@@ -350,10 +354,23 @@ chart.addEventListener('click', (e) => {
 
 chart.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || drag) return;
+  // 让焦点离开输入框，否则之后的 ⌘Z 会被当成输入框里的撤销
+  if (e.target.closest('.g-axis, .g-track') && document.activeElement?.matches('input, textarea')) document.activeElement.blur();
+  const ax = e.target.closest('.g-axis');
+  if (ax) {
+    // 在时间轴上拖：框选时段
+    const rect = ax.getBoundingClientRect();
+    const win = [Number(ax.dataset.lo), Number(ax.dataset.hi)];
+    const minuteAt = (x) => clamp(win[0] + ((x - rect.left) / rect.width) * (win[1] - win[0]), win[0], win[1]);
+    drag = { kind: 'select', x0: e.clientX, minuteAt, a: minuteAt(e.clientX), moved: false, dates: selectionDates() };
+    selection = null;
+    drawSelection();
+    chart.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    return;
+  }
   const tr = e.target.closest('.g-track');
   if (!tr) return;
-  // 让焦点离开输入框，否则之后的 ⌘Z 会被当成输入框里的撤销
-  if (document.activeElement?.matches('input, textarea')) document.activeElement.blur();
   const rect = tr.getBoundingClientRect();
   const win = [Number(tr.dataset.lo), Number(tr.dataset.hi)];
   const ppm = rect.width / (win[1] - win[0]);
@@ -379,7 +396,11 @@ chart.addEventListener('pointermove', (e) => {
   const dx = e.clientX - drag.x0;
   if (!drag.moved && Math.abs(dx) < 4) return;
   drag.moved = true;
-  if (drag.kind === 'bar') {
+  if (drag.kind === 'select') {
+    const b = drag.minuteAt(e.clientX);
+    drag.cur = { dates: drag.dates, start: snap(Math.min(drag.a, b)), end: snap(Math.max(drag.a, b)) };
+    drawSelection(drag.cur);
+  } else if (drag.kind === 'bar') {
     const { start, end } = drag.task;
     const delta = dx / drag.ppm;
     drag.cur = drag.mode === 'move' ? moveRange(start, end, delta)
@@ -413,6 +434,11 @@ function endDrag(e, cancelled) {
   if (chart.hasPointerCapture?.(e.pointerId)) chart.releasePointerCapture(e.pointerId);
   d.el?.classList.remove('dragging');
   d.ghost?.remove();
+  if (d.kind === 'select') {
+    selection = !cancelled && d.moved && d.cur && d.cur.end - d.cur.start >= SNAP ? d.cur : null;
+    drawSelection();
+    return;
+  }
   if (cancelled) return render();
   if (d.kind === 'bar') {
     if (!d.moved) return openEditor(d.task);
@@ -425,6 +451,69 @@ function endDrag(e, cancelled) {
 }
 chart.addEventListener('pointerup', (e) => endDrag(e, false));
 chart.addEventListener('pointercancel', (e) => endDrag(e, true));
+
+// ---------- 时间轴框选：批量删除 / 完成 ----------
+
+let selection = null; // { dates, start, end }
+const selectionDates = () => (store.state.settings.view === 'week' ? weekDays(selected) : [selected]);
+const pickedTasks = (sel = selection) => (sel ? tasksInRange(store.state.tasks, sel.dates, sel.start, sel.end) : []);
+
+function drawSelection(live) {
+  document.querySelectorAll('.g-sel, .g-axis-sel').forEach((el) => el.remove());
+  document.querySelectorAll('.picked').forEach((el) => el.classList.remove('picked'));
+  const sel = live ?? selection;
+  const bar = $('selBar');
+  const axis = document.querySelector('.gantt .g-axis');
+  const body = document.querySelector('.gantt .g-body');
+  if (!sel || !axis || !body) {
+    bar.hidden = true;
+    return;
+  }
+  const lo = Number(axis.dataset.lo);
+  const hi = Number(axis.dataset.hi);
+  const p = (m) => (clamp(m, lo, hi) - lo) / (hi - lo);
+  const style = { '--p1': p(sel.start), '--p2': p(sel.end) };
+  const picked = pickedTasks(sel);
+  const range = `${formatHM(sel.start)}–${formatHM(sel.end)}`;
+  body.append(h('div', { class: 'g-sel', style }));
+  axis.append(h('div', { class: 'g-axis-sel', style }, h('span', {}, `${range} · ${picked.length} 项`)));
+  for (const t of picked) {
+    document.querySelectorAll(`.g-bar[data-id="${CSS.escape(t.id)}"], .item[data-id="${CSS.escape(t.id)}"]`)
+      .forEach((el) => el.classList.add('picked'));
+  }
+  if (live) {
+    bar.hidden = true;
+    return;
+  }
+  const where = sel.dates.length > 1 ? '本周每天' : dateLabel(sel.dates[0]);
+  $('selInfo').textContent = picked.length ? `已选 ${where} ${range} 的 ${picked.length} 项` : `${where} ${range} 没有任务`;
+  $('selDelete').disabled = !picked.length;
+  $('selDone').disabled = !picked.some((t) => !t.done);
+  bar.hidden = false;
+}
+
+function clearSelection() {
+  selection = null;
+  drawSelection();
+}
+
+function deleteSelection() {
+  const ids = new Set(pickedTasks().map((t) => t.id));
+  if (!ids.size) return;
+  selection = null;
+  store.commit((ts) => ts.filter((t) => !ids.has(t.id)));
+  toast(`已删除 ${ids.size} 项`, '撤销', () => store.undo());
+}
+
+$('selDelete').addEventListener('click', deleteSelection);
+$('selDone').addEventListener('click', () => {
+  const ids = new Set(pickedTasks().filter((t) => !t.done).map((t) => t.id));
+  if (!ids.size) return;
+  selection = null;
+  store.commit((ts) => ts.map((t) => (ids.has(t.id) ? { ...t, done: true } : t)));
+  toast(`已把 ${ids.size} 项标为完成`, '撤销', () => store.undo());
+});
+$('selCancel').addEventListener('click', clearSelection);
 
 // 清单与甘特条互相高亮
 function highlight(id, on) {
@@ -489,6 +578,15 @@ document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !typing && !editor.open) {
     e.preventDefault();
     undo();
+    return;
+  }
+  if (e.key === 'Escape' && selection && !editor.open) {
+    clearSelection();
+    return;
+  }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selection && !typing && !editor.open) {
+    e.preventDefault();
+    deleteSelection();
     return;
   }
   if (typing || editor.open || e.metaKey || e.ctrlKey || e.altKey) return;

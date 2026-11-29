@@ -1,7 +1,7 @@
 // 任务的增删改查，供 CLI 与 MCP 共用。纯函数：输入任务数组，返回新数组，不碰文件。
 import {
   DAY_MIN, STATUS_LABEL, addDays, dateLabel, formatDuration, formatHM, normalizeTask, parseHM,
-  postponeUnfinished, suggestStart, taskStatus, tasksOn, toDateKey, uid, weekDays,
+  postponeUnfinished, suggestStart, taskStatus, tasksInRange, tasksOn, toDateKey, uid, weekDays,
 } from './core.js';
 import { inferCategory, parseDateText, parseQuickAdd } from './nlp.js';
 
@@ -115,6 +115,42 @@ export function removeTask(tasks, ref, opts) {
   const found = findTask(tasks, ref, opts);
   if (found.error) return found;
   return { tasks: tasks.filter((t) => t.id !== found.task.id), task: found.task };
+}
+
+/**
+ * 批量删除。二选一：
+ *   { ids: [...] }                                   按 id / 前缀 / 唯一标题
+ *   { date, week?, start, end } 或 { date, whole_day: true }   按时间段：与 [start, end) 有交集的都删
+ * dry_run=true 只返回会删哪些。
+ */
+export function removeBatch(tasks, q = {}, now = new Date()) {
+  let picked;
+  if (Array.isArray(q.ids) && q.ids.length) {
+    picked = [];
+    for (const ref of q.ids) {
+      const f = findTask(tasks, ref);
+      if (f.error) return f;
+      if (!picked.includes(f.task)) picked.push(f.task);
+    }
+  } else {
+    const d = resolveDate(q.date ?? 'today', now);
+    if (d?.error) return d;
+    const dates = q.week ? weekDays(d) : [d];
+    let s = 0;
+    let e = DAY_MIN;
+    if (!q.whole_day) {
+      s = resolveTime(q.start, '开始时间');
+      e = resolveTime(q.end, '结束时间');
+      if (s?.error) return s;
+      if (e?.error) return e;
+      if (s == null || e == null) return fail('按时间段删除需要 start 和 end（删整天请明确给 whole_day=true）');
+      if (e <= s) return fail('结束时间要晚于开始时间');
+    }
+    picked = tasksInRange(tasks, dates, s, e);
+  }
+  const ids = new Set(picked.map((t) => t.id));
+  const keep = q.dry_run || !ids.size ? tasks : tasks.filter((t) => !ids.has(t.id));
+  return { tasks: keep, removed: picked, dryRun: Boolean(q.dry_run) };
 }
 
 export function postpone(tasks, date) {

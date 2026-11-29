@@ -88,6 +88,12 @@
     </form>
   </dialog>
 
+  <div id="selBar" class="selbar" role="region" aria-label="框选操作" hidden>
+    <span id="selInfo"></span>
+    <button type="button" id="selDone">标为完成</button>
+    <button type="button" id="selDelete" class="danger-fill">删除</button>
+    <button type="button" id="selCancel">取消</button>
+  </div>
   <div id="toast" class="toast" role="status" hidden></div>
 
   <script type="module" src="src/app.js"></script>

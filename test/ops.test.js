@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addTask, findTask, listTasks, removeTask, updateTask, postpone } from '../src/ops.js';
+import { addTask, findTask, listTasks, removeBatch, removeTask, updateTask, postpone } from '../src/ops.js';
 import { parseDateText } from '../src/nlp.js';
 
 const now = new Date(2026, 10, 30, 10, 0); // 周一
@@ -64,4 +64,28 @@ test('查找、修改、删除、顺延、列表', () => {
   const d = removeTask(p.tasks, id.slice(0, 8));
   assert.equal(d.tasks.length, 2);
   assert.ok(removeTask(d.tasks, id).error);
+});
+
+test('批量删除：按时间段 / 整周 / 整天 / ids / 预览', () => {
+  let tasks = [];
+  const add = (title, date, start, end) => ({ tasks } = addTask(tasks, { title, date, start, end }, now));
+  add('早会', 'today', '9:00', '9:30');
+  add('写代码', 'today', '10:00', '12:00');
+  add('午饭', 'today', '12:00', '13:00');
+  add('评审', 'tomorrow', '10:30', '11:00');
+  add('跑步', 'tomorrow', '19:00', '20:00');
+
+  let r = removeBatch(tasks, { date: 'today', start: '9:15', end: '12:00', dry_run: true }, now);
+  assert.deepEqual(r.removed.map((t) => t.title), ['早会', '写代码']); // 有交集就算；12:00 开始的午饭不算
+  assert.equal(r.tasks, tasks); // 预览不改
+  r = removeBatch(tasks, { date: 'today', week: true, start: '10:00', end: '11:00' }, now);
+  assert.deepEqual(r.removed.map((t) => t.title), ['写代码', '评审']);
+  assert.equal(r.tasks.length, 3);
+  r = removeBatch(tasks, { date: 'tomorrow', whole_day: true }, now);
+  assert.deepEqual(r.removed.map((t) => t.title), ['评审', '跑步']);
+  r = removeBatch(tasks, { ids: ['早会', tasks[2].id.slice(0, 6)] }, now);
+  assert.deepEqual(r.removed.map((t) => t.title), ['早会', '午饭']);
+  assert.ok(removeBatch(tasks, { date: 'today' }, now).error); // 不给时段也不给 whole_day：拒绝
+  assert.ok(removeBatch(tasks, { ids: ['不存在'] }, now).error);
+  assert.equal(removeBatch(tasks, { date: 'today', start: '21:00', end: '22:00' }, now).removed.length, 0);
 });

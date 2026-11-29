@@ -1,7 +1,7 @@
 // MCP 服务（stdio，按行 JSON-RPC），零依赖。让 agent 直接读写「时段待办」的任务。
 import readline from 'node:readline';
 import { dataFile, mutate, readState } from './datafile.js';
-import { addTask, formatTask, listTasks, postpone, removeTask, taskJSON, updateTask } from './ops.js';
+import { addTask, formatTask, listTasks, postpone, removeBatch, removeTask, taskJSON, updateTask } from './ops.js';
 import { parseDateText, parseQuickAdd } from './nlp.js';
 import { dateLabel, formatDuration, formatHM, suggestStart, tasksOn, toDateKey } from './core.js';
 
@@ -147,6 +147,32 @@ export function makeTools(file, clock = () => new Date()) {
         const r = mutate(file, (tasks) => removeTask(tasks, args.id));
         if (r.error) return err(r.error);
         return text(`已删除：${formatTask(r.task, now)}`);
+      },
+    },
+    {
+      name: 'delete_tasks',
+      title: '批量删除',
+      description: '批量删除：给 ids，或给 date（+week）与时间段 start/end（与该时段有交集的任务都删）；删整天需明确 whole_day=true。建议先 dry_run=true 看清会删哪些。用户可在 App 里撤销。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ids: { type: 'array', items: { type: 'string' }, description: '任务 id / 前缀 / 唯一标题列表' },
+          date: { type: 'string', description: '哪一天，默认今天' },
+          week: { type: 'boolean', description: '作用于 date 所在整周的每一天' },
+          start: { type: 'string', description: '时间段开始 HH:MM' },
+          end: { type: 'string', description: '时间段结束 HH:MM' },
+          whole_day: { type: 'boolean', description: '删除整天（不限时间段）' },
+          dry_run: { type: 'boolean', description: '只预览，不删除' },
+        },
+      },
+      annotations: { destructiveHint: true },
+      run(args) {
+        const now = clock();
+        const r = mutate(file, (tasks) => removeBatch(tasks, args, now));
+        if (r.error) return err(r.error);
+        const list = r.removed.map((t) => formatTask(t, now)).join('\n');
+        if (!r.removed.length) return text('没有符合条件的任务，未删除任何内容');
+        return text(`${r.dryRun ? `将删除（预览，未执行）` : '已删除'} ${r.removed.length} 项：\n${list}${json(r.removed.map((t) => taskJSON(t, now)))}`);
       },
     },
     {

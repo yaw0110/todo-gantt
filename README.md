@@ -29,6 +29,8 @@ todo-gantt add "明天上午10点 和产品开会 1小时 #工作"
 todo-gantt add --title 写周报 --date 周三 --start 9:00 --end 10:30 --category 工作
 todo-gantt list [today | 明天 | 2026-12-01 | week] [--undone] [--json]
 todo-gantt done <id|标题>   |  undone  |  rm <id|标题>
+todo-gantt rm --date 今天 --start 9:00 --end 12:00 [--week] [--dry-run]   # 按时间段批量删
+todo-gantt rm --ids a1b2,c3d4 [--dry-run]                                # 按 id 批量删
 todo-gantt update <id|标题> --start 14:00 [--end … | --duration 分钟] [--date …] [--title …] [--note …]
 todo-gantt postpone [日期]   |  parse "一句话"   |  path   |  help
 ```
@@ -46,6 +48,7 @@ id 可只写前 4 位以上，也可以直接用唯一的完整标题。所有�
 | `list_tasks` | 查某天 / 整周 / 日期区间 |
 | `update_task` | 改标题、日期、时间（只给 start 时整体平移）、分类、备注、完成状态 |
 | `complete_task` / `delete_task` | 标记完成 / 删除 |
+| `delete_tasks` | 批量删除：按 ids，或按日期（+整周）与时间段；删整天要 `whole_day=true`；支持 `dry_run` 预览 |
 | `postpone_unfinished` | 某天未完成的顺延到第二天 |
 | `parse_task` | 只预览一句话的解析结果 |
 
@@ -69,6 +72,7 @@ pi 不走 MCP，装好 CLI 后直接让它调用 `todo-gantt`（`todo-gantt help
   - 时长：1小时、一个半小时、半小时、45分钟、一刻钟、1.5h、30m
   - 没说上午下午的 1～5 点按下午算（「3点开会」= 15:00）；没写时间就接在那天最后一个任务之后
   - 分类：`#工作` 指定，不写就按关键词猜（开会 / 周报 → 工作，读书 / 英语 → 学习，健身 / 跑步 → 运动，吃饭 / 买菜 → 生活）
+- **框选批量操作**：在甘特图顶部时间轴上按住拖动框出一个时段（周视图里是整周每天的这个时段），与之有交集的任务会被红框标出，底部出现「标为完成 / 删除 / 取消」；也可以按 Delete 删除、Esc 取消，删除后能撤销。
 - **顺延**：一键把当天没完成的任务挪到明天。
 - **配色**：顶栏「配色」可选 莫兰迪（默认，柔和）/ 清新（浅底 + 色边）/ 鲜明；工作、学习、运动、生活四个分类颜色固定，其它分类自动分配；图表下方有图例。
 - **撤销**：删除、拖动、顺延、导入都能撤销（按钮或 ⌘/Ctrl+Z）。

@@ -40,7 +40,7 @@ function axis(win, now, showNow) {
   }
   const n = minutesOf(now);
   if (showNow && n >= lo && n <= hi) ticks.push(h('span', { class: 'now-pill', style: { left: `${pct(n)}%` } }, formatHM(n)));
-  return h('div', { class: 'g-axis' }, ticks);
+  return h('div', { class: 'g-axis', dataset: { lo, hi }, title: '在时间轴上按住拖动，框选一个时段：批量删除或标为完成' }, ticks);
 }
 
 function track(date, win, extraClass, children, style) {

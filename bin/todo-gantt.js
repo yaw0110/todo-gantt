@@ -2,7 +2,7 @@
 // 时段待办 CLI：读写 Mac App 的数据文件；`todo-gantt mcp` 以 MCP 服务运行。
 import fs from 'node:fs';
 import { dataFile, mutate, readState } from '../src/datafile.js';
-import { addTask, formatTask, listTasks, postpone, removeTask, taskJSON, updateTask } from '../src/ops.js';
+import { addTask, formatTask, listTasks, postpone, removeBatch, removeTask, taskJSON, updateTask } from '../src/ops.js';
 import { parseDateText, parseQuickAdd } from '../src/nlp.js';
 import { dateLabel, formatDuration, formatHM, suggestStart, tasksOn, toDateKey } from '../src/core.js';
 import { startMcp } from '../src/mcp.js';
@@ -18,6 +18,9 @@ const HELP = `时段待办 CLI ${VERSION}（数据与 Mac App 共用，App 开�
   todo-gantt done <id|标题>         标记完成（undone 取消）
   todo-gantt update <id|标题> [--title …] [--date …] [--start HH:MM] [--end HH:MM] [--duration 分钟] [--category …] [--note …]
   todo-gantt rm <id|标题>
+  todo-gantt rm --date 今天 --start 9:00 --end 12:00 [--week] [--dry-run]   按时间段批量删（与时段有交集的都删）
+  todo-gantt rm --date 明天 --whole-day [--dry-run]                        删整天
+  todo-gantt rm --ids a1b2,c3d4,写周报 [--dry-run]                        按 id 批量删
   todo-gantt postpone [日期]        把那天未完成的挪到第二天
   todo-gantt parse "一句话"         只预览解析结果，不写入
   todo-gantt path                   打印数据文件位置
@@ -35,7 +38,7 @@ function parseArgs(argv) {
       const [k, v] = a.slice(2).split(/=(.*)/s);
       const key = k.replace(/-/g, '_');
       if (v !== undefined) opt[key] = v;
-      else if (i + 1 < argv.length && !argv[i + 1].startsWith('--') && !['json', 'undone', 'week', 'help', 'done'].includes(key)) opt[key] = argv[++i];
+      else if (i + 1 < argv.length && !argv[i + 1].startsWith('--') && !['json', 'undone', 'week', 'help', 'done', 'dry_run', 'whole_day'].includes(key)) opt[key] = argv[++i];
       else opt[key] = true;
     } else {
       pos.push(a);
@@ -98,6 +101,17 @@ try {
     }
     case 'rm':
     case 'delete': {
+      if (opt.ids || opt.date || opt.start || opt.end || opt.whole_day || opt.week) {
+        const q = {
+          ids: typeof opt.ids === 'string' ? opt.ids.split(/[,，]/).map((s) => s.trim()).filter(Boolean) : undefined,
+          date: opt.date, week: Boolean(opt.week), start: opt.start, end: opt.end,
+          whole_day: Boolean(opt.whole_day), dry_run: Boolean(opt.dry_run),
+        };
+        const r = check(mutate(file, (tasks) => removeBatch(tasks, q, now)));
+        const head = r.removed.length ? `${r.dryRun ? '将删除（预览；去掉 --dry-run 才真正删除）' : '✓ 已删除'} ${r.removed.length} 项` : '没有符合条件的任务';
+        out(`${head}\n${r.removed.map((t) => formatTask(t, now)).join('\n')}`.trim(), { dry_run: r.dryRun, removed: r.removed.map((t) => taskJSON(t, now)) });
+        break;
+      }
       if (!pos.length) die('要指定任务 id 或标题');
       const r = check(mutate(file, (tasks) => removeTask(tasks, pos.join(' '))));
       out(`✓ 已删除  ${formatTask(r.task, now)}`, taskJSON(r.task, now));

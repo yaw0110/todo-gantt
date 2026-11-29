@@ -177,6 +177,12 @@ export function assignLanes(items) {
   return { lanes, count: Math.max(1, laneEnds.length) };
 }
 
+/** 落在 dates 这些天、与 [start, end) 有交集的任务（框选批量操作用） */
+export function tasksInRange(tasks, dates, start, end) {
+  const days = new Set(dates);
+  return tasks.filter((t) => days.has(t.date) && t.start < end && t.end > start).sort(byTime);
+}
+
 /** 同一天内时间重叠的任务 id */
 export function findConflicts(tasks) {
   const out = new Set();
