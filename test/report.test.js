@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildReport, reportMarkdown, reportRange, shiftRange } from '../src/report.js';
+import { buildReport, reportMarkdown, reportRange, shiftRange } from '../src/domain/report.js';
 
 const now = new Date(2026, 10, 30, 12, 0); // 周一中午
 const T = (id, date, start, end, category, done, source) => ({ id, title: id, date, start, end, category, note: '', done, createdAt: 1, source });

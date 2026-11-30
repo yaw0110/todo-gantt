@@ -1,5 +1,5 @@
 // 状态 + localStorage 持久化 + 撤销栈。storage 可注入，便于测试。
-import { DEFAULT_SETTINGS, parseState, serializeState } from './core.js';
+import { DEFAULT_SETTINGS, parseState, serializeState } from '../domain/state.js';
 
 export const STORAGE_KEY = 'todo-gantt:v1';
 const UNDO_LIMIT = 50;

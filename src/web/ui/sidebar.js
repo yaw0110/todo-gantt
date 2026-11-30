@@ -1,6 +1,7 @@
 // 左侧栏：当天完成进度 + 待办清单（单击切换完成，✎ 编辑）
 import { $, h } from '../dom.js';
-import { colorIndex, findConflicts, formatDuration, formatHM, summarize, taskStatus } from '../core.js';
+import { formatDuration, formatHM } from '../../domain/time.js';
+import { colorIndex, findConflicts, summarize, taskStatus } from '../../domain/task.js';
 
 export function renderSidebar(app, dayTasks, now) {
   const s = summarize(dayTasks);

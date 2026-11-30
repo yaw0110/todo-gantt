@@ -1,0 +1,153 @@
+// 任务：规整、状态、泳道、冲突、统计、横轴窗口、顺延、分类配色。纯逻辑，依赖 time / dates。
+import { DAY_MIN, DEFAULT_DURATION, clamp, minutesOf, parseHM, snapUp } from './time.js';
+import { addDays, isValidDateKey, toDateKey } from './dates.js';
+
+/** 甘特图横轴默认显示的时段（有更早 / 更晚的任务时自动扩展） */
+export const DEFAULT_WINDOW = [9 * 60, 22 * 60];
+/** 某天还没有任务时，新任务默认从几点开始 */
+export const DEFAULT_START = 9 * 60;
+export const PALETTE_SIZE = 8;
+
+export function uid() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** 任务是谁建的：app（界面里）/ cli / mcp / api（服务接口）。后三者算 agent */
+export const SOURCES = ['app', 'cli', 'mcp', 'api'];
+export const isAgentSource = (s) => s !== 'app';
+
+/** 校验并规整一条任务；不合格返回 null（导入数据时用） */
+export function normalizeTask(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = String(raw.title ?? '').trim();
+  if (!title || !isValidDateKey(raw.date)) return null;
+  const start = parseHM(raw.start);
+  const end = parseHM(raw.end);
+  if (start == null || end == null || end <= start) return null;
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : uid(),
+    title: title.slice(0, 200),
+    date: raw.date,
+    start,
+    end,
+    category: String(raw.category ?? '').trim().slice(0, 30),
+    note: String(raw.note ?? '').slice(0, 2000),
+    done: Boolean(raw.done),
+    createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
+    source: SOURCES.includes(raw.source) ? raw.source : 'app',
+  };
+}
+
+const byTime = (a, b) => a.start - b.start || a.end - b.end || a.title.localeCompare(b.title);
+
+export function tasksOn(tasks, date) {
+  return tasks.filter((t) => t.date === date).sort(byTime);
+}
+
+/** 'done' | 'active' | 'upcoming' | 'overdue' */
+export function taskStatus(task, now = new Date()) {
+  if (task.done) return 'done';
+  const today = toDateKey(now);
+  if (task.date < today) return 'overdue';
+  if (task.date > today) return 'upcoming';
+  const m = minutesOf(now);
+  if (m >= task.end) return 'overdue';
+  if (m >= task.start) return 'active';
+  return 'upcoming';
+}
+
+export const STATUS_LABEL = { done: '已完成', active: '进行中', upcoming: '未开始', overdue: '已过时' };
+
+/** 重叠的任务分到不同泳道；返回 { lanes: Map(id→lane), count } */
+export function assignLanes(items) {
+  const sorted = [...items].sort(byTime);
+  const laneEnds = [];
+  const lanes = new Map();
+  for (const it of sorted) {
+    let i = laneEnds.findIndex((e) => e <= it.start);
+    if (i < 0) {
+      i = laneEnds.length;
+      laneEnds.push(it.end);
+    } else {
+      laneEnds[i] = it.end;
+    }
+    lanes.set(it.id, i);
+  }
+  return { lanes, count: Math.max(1, laneEnds.length) };
+}
+
+/** 落在 dates 这些天、与 [start, end) 有交集的任务（框选批量操作用） */
+export function tasksInRange(tasks, dates, start, end) {
+  const days = new Set(dates);
+  return tasks.filter((t) => days.has(t.date) && t.start < end && t.end > start).sort(byTime);
+}
+
+/** 同一天内时间重叠的任务 id */
+export function findConflicts(tasks) {
+  const out = new Set();
+  const sorted = [...tasks].sort(byTime);
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length && sorted[j].start < sorted[i].end; j++) {
+      if (sorted[j].date === sorted[i].date) {
+        out.add(sorted[i].id);
+        out.add(sorted[j].id);
+      }
+    }
+  }
+  return out;
+}
+
+export function summarize(tasks) {
+  let done = 0;
+  let plannedMin = 0;
+  let doneMin = 0;
+  for (const t of tasks) {
+    plannedMin += t.end - t.start;
+    if (t.done) {
+      done++;
+      doneMin += t.end - t.start;
+    }
+  }
+  return { total: tasks.length, done, plannedMin, doneMin };
+}
+
+/** 甘特图横轴窗口：至少覆盖 base，再扩到能装下所有任务，取整点 */
+export function viewWindow(tasks, base = DEFAULT_WINDOW) {
+  let lo = base[0];
+  let hi = base[1];
+  for (const t of tasks) {
+    lo = Math.min(lo, t.start);
+    hi = Math.max(hi, t.end);
+  }
+  return [Math.floor(lo / 60) * 60, Math.min(DAY_MIN, Math.ceil(hi / 60) * 60)];
+}
+
+/** 新任务默认从哪开始：当天已有任务之后；今天则不早于现在 */
+export function suggestStart(dayTasks, date, now = new Date()) {
+  let s = dayTasks.length ? Math.max(...dayTasks.map((t) => t.end)) : DEFAULT_START;
+  if (date === toDateKey(now)) s = Math.max(dayTasks.length ? s : 0, snapUp(minutesOf(now)));
+  return clamp(s, 0, DAY_MIN - DEFAULT_DURATION);
+}
+
+/** 把 date 当天没完成的任务挪到第二天，时间段不变 */
+export function postponeUnfinished(tasks, date) {
+  const next = addDays(date, 1);
+  let moved = 0;
+  const out = tasks.map((t) => {
+    if (t.date !== date || t.done) return t;
+    moved++;
+    return { ...t, date: next };
+  });
+  return { tasks: out, moved };
+}
+
+/** 常用分类固定配色，互相区分得开；其它分类按名字散到 5～7 号；0 号留给未分类 */
+const FIXED_COLOR = { 工作: 1, 学习: 2, 运动: 3, 生活: 4 };
+export function colorIndex(category) {
+  if (!category) return 0;
+  if (FIXED_COLOR[category]) return FIXED_COLOR[category];
+  let h = 0;
+  for (const ch of category) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return 5 + (h % (PALETTE_SIZE - 5));
+}

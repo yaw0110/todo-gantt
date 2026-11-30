@@ -3,13 +3,15 @@
 import { $, h } from './dom.js';
 import { createStore } from './store.js';
 import { connectRemote, native, notifyReady, pickStorage, server } from './platform.js';
-import { normalizeTask, tasksOn, toDateKey } from './core.js';
+import { toDateKey } from '../domain/dates.js';
+import { normalizeTask, tasksOn } from '../domain/task.js';
 import { toast } from './ui/toast.js';
 import { renderSidebar } from './ui/sidebar.js';
 import { setupQuickAdd } from './ui/quickadd.js';
 import { setupEditor } from './ui/editor.js';
 import { setupSelection } from './ui/selection.js';
 import { setupChart } from './ui/chart.js';
+import { renderReport } from './ui/report.js';
 import { setupTopbar } from './ui/topbar.js';
 import { setupKeys } from './ui/keys.js';
 import { setupExternal } from './ui/external.js';
@@ -27,9 +29,15 @@ const app = {
   toast,
   render: () => {},
   openEditor: () => {},
+  /** 换到某一天（保持当前视图） */
   goTo(date) {
     app.selected = date;
     app.render();
+  },
+  /** 切到日视图并看某一天（周视图、报表里点某天用） */
+  showDay(date) {
+    app.selected = date;
+    store.setSettings({ view: 'day' });
   },
   toggleDone(id) {
     const t = store.state.tasks.find((x) => x.id === id);
@@ -65,7 +73,12 @@ app.render = function render() {
   const dayTasks = tasksOn(store.state.tasks, app.selected);
   topbar.render(now);
   renderSidebar(app, dayTasks, now);
-  chart.render(now);
+  if (store.state.settings.view === 'report') {
+    chart.hide();
+    renderReport(app, now);
+  } else {
+    chart.render(now);
+  }
   quick.updatePreview();
   const cats = [...new Set(store.state.tasks.map((t) => t.category).filter(Boolean))].sort();
   $('catList').replaceChildren(...cats.map((c) => h('option', { value: c })));

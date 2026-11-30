@@ -1,9 +1,10 @@
 // 顶栏：‹ 日期 › / 今天 / 日周切换 / ⋯ 菜单（配色、主题、全天、顺延、撤销、导入导出）
 import { $, h } from '../dom.js';
-import { PALETTES, addDays, dateLabel, mergeTasks, parseState, postponeUnfinished, serializeState, toDateKey, weekDays } from '../core.js';
+import { addDays, dateLabel, toDateKey, weekDays } from '../../domain/dates.js';
+import { postponeUnfinished } from '../../domain/task.js';
+import { PALETTES, mergeTasks, parseState, serializeState } from '../../domain/state.js';
 import { toggleCalendar } from '../calendar.js';
-import { REPORT_PERIODS, shiftRange } from '../report.js';
-import { currentRange } from './report.js';
+import { REPORT_PERIODS, reportRange, shiftRange } from '../../domain/report.js';
 import { saveFile } from '../platform.js';
 
 const THEMES = ['system', 'light', 'dark'];
@@ -34,7 +35,7 @@ export function setupTopbar(app) {
     $('nextBtn').setAttribute('aria-label', `下一${unit}`);
     const rel = { [today]: '今天', [addDays(today, 1)]: '明天', [addDays(today, -1)]: '昨天' }[app.selected];
     if (settings.view === 'report') {
-      const range = currentRange(app);
+      const range = reportRange(app.reportPeriod, app.selected);
       $('dayTitle').textContent = range.from === range.to ? md(range.from) : `${md(range.from)} – ${md(range.to)}`;
       $('daySub').textContent = `报表 · ${REPORT_PERIODS[app.reportPeriod]}`;
       $('todayBtn').hidden = range.from <= today && today <= range.to;

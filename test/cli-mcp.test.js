@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listBackups, mutate, readState, restoreBackup } from '../src/datafile.js';
-import { addTask } from '../src/ops.js';
+import { listBackups, mutate, readState, restoreBackup } from '../src/node/datafile.js';
+import { addTask } from '../src/domain/ops.js';
 
 const bin = fileURLToPath(new URL('../bin/todo-gantt.js', import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'todo-gantt-'));
@@ -16,8 +16,8 @@ test('datafile：不存在时为空、写入原子、并发写不丢', async () 
   const file = path.join(dir, 'data.json');
   assert.deepEqual(readState(file).tasks, []);
   // 10 个进程同时各加一个任务，锁保证一个不丢
-  const script = `import('${new URL('../src/datafile.js', import.meta.url)}').then(async (d) => {
-    const { addTask } = await import('${new URL('../src/ops.js', import.meta.url)}');
+  const script = `import('${new URL('../src/node/datafile.js', import.meta.url)}').then(async (d) => {
+    const { addTask } = await import('${new URL('../src/domain/ops.js', import.meta.url)}');
     d.mutate(process.argv[1], (ts) => addTask(ts, { title: 'p' + process.pid }));
   })`;
   await Promise.all(Array.from({ length: 10 }, () => new Promise((res) => {

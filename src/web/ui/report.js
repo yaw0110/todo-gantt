@@ -1,11 +1,9 @@
 // 报表视图：右侧区域换成分析报表（周期切换、指标、结论、分类、来源、每日趋势、时段分布、过时清单）
 import { $, h } from '../dom.js';
-import { colorIndex, dateLabel, formatDuration, parseDateKey, weekdayLabel } from '../core.js';
-import { REPORT_PERIODS, buildReport, reportMarkdown, reportRange } from '../report.js';
-
-export function currentRange(app) {
-  return reportRange(app.reportPeriod, app.selected);
-}
+import { formatDuration } from '../../domain/time.js';
+import { dateLabel, parseDateKey, weekdayLabel } from '../../domain/dates.js';
+import { colorIndex } from '../../domain/task.js';
+import { REPORT_PERIODS, buildReport, reportMarkdown, reportRange } from '../../domain/report.js';
 
 async function copyText(text) {
   try {
@@ -28,7 +26,7 @@ function kpi(label, value, sub, tone) {
 }
 
 export function renderReport(app, now) {
-  const range = currentRange(app);
+  const range = reportRange(app.reportPeriod, app.selected);
   const r = buildReport(app.store.state.tasks, { from: range.from, to: range.to, now });
   const { totals, previous } = r;
   const delta = previous.tasks ? totals.completionRate - previous.completionRate : null;
@@ -77,7 +75,7 @@ export function renderReport(app, now) {
       const dd = parseDateKey(d.date);
       return h('button', {
         type: 'button', class: 'rp-day', title: `${dateLabel(d.date)}：计划 ${formatDuration(d.plannedMin)}，完成 ${formatDuration(d.doneMin)}（${d.done}/${d.tasks} 项）`,
-        onclick: () => { app.selected = d.date; app.store.setSettings({ view: 'day' }); },
+        onclick: () => app.showDay(d.date),
       },
       h('span', { class: 'rp-col' },
         h('i', { class: 'plan', style: { height: `${(d.plannedMin / maxDay) * 100}%` } }),
@@ -94,7 +92,7 @@ export function renderReport(app, now) {
 
   const overdue = r.overdue.length ? card(`过时未完成（${totals.overdue}）`,
     h('ul', { class: 'rp-overdue' }, r.overdue.map((t) => h('li', {
-      onclick: () => { app.selected = t.date; app.store.setSettings({ view: 'day' }); }, title: '去那一天',
+      onclick: () => app.showDay(t.date), title: '去那一天',
     }, h('span', {}, `${dateLabel(t.date)} ${t.start}–${t.end}`), h('b', {}, t.title))))) : null;
 
   $('chart').replaceChildren(h('div', { class: 'report' },

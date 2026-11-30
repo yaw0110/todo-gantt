@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseQuickAdd, cnToNumber, inferCategory } from '../src/nlp.js';
+import { cnToNumber, inferCategory, parseQuickAdd } from '../src/domain/nlp.js';
 
 // 2026-11-29 是周日，现在 10:00；当前选中的日期也是今天
 const now = new Date(2026, 10, 29, 10, 0);

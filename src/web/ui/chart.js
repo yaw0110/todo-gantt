@@ -1,11 +1,9 @@
 // 右侧甘特图：渲染、拖动（平移 / 改两端 / 空白处拖出新建 / 时间刻度框选）、与清单互相高亮
 import { $, h } from '../dom.js';
-import { renderDay, renderWeek, barGeometry, captionGeometry, captionText, fillBarText } from '../gantt.js';
-import { renderReport } from './report.js';
-import {
-  DAY_MIN, colorIndex, findConflicts, formatHM, minutesOf, moveRange, rangeFromDrag, resizeEnd, resizeStart,
-  tasksOn, toDateKey, viewWindow, weekDays,
-} from '../core.js';
+import { barGeometry, captionGeometry, captionText, fillBarText, renderDay, renderWeek } from '../gantt.js';
+import { DAY_MIN, formatHM, minutesOf, moveRange, rangeFromDrag, resizeEnd, resizeStart } from '../../domain/time.js';
+import { toDateKey, weekDays } from '../../domain/dates.js';
+import { colorIndex, findConflicts, tasksOn, viewWindow } from '../../domain/task.js';
 
 const BAR_MIN_TEXT_PX = 44; // 比这还窄的条不放字，标题写到条外
 const DRAG_THRESHOLD_PX = 4; // 移动不到这么多算点击
@@ -63,13 +61,6 @@ export function setupChart(app, selection) {
 
   function render(now) {
     const { tasks, settings } = app.store.state;
-    if (settings.view === 'report') {
-      renderReport(app, now);
-      lastPlace = 'report';
-      selection.reset();
-      selection.draw();
-      return;
-    }
     const today = toDateKey(now);
     const dayTasks = tasksOn(tasks, app.selected);
     const isWeek = settings.view === 'week';
@@ -103,8 +94,7 @@ export function setupChart(app, selection) {
     }
     const pick = e.target.closest('[data-pick]');
     if (pick) {
-      app.selected = pick.dataset.pick;
-      app.store.setSettings({ view: 'day' });
+      app.showDay(pick.dataset.pick);
     }
   });
 
@@ -208,8 +198,16 @@ export function setupChart(app, selection) {
 
   if ('ResizeObserver' in window) new ResizeObserver(() => { if (!drag) markNarrow(); }).observe(chart);
 
+  /** 右侧换成别的视图（报表）时：清掉框选，回来时重新滚到「现在」 */
+  function hide() {
+    lastPlace = '';
+    selection.reset();
+    selection.draw();
+  }
+
   return {
     render,
+    hide,
     get dragging() {
       return Boolean(drag);
     },

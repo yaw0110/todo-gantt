@@ -216,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     // ---------- 写文件：与 CLI / MCP 共用锁，且不覆盖还没合并的外部改动 ----------
 
-    /// 与 src/datafile.js 同一把锁（data.json.lock，O_EXCL 创建）；拿不到返回 nil
+    /// 与 src/node/datafile.js 同一把锁（data.json.lock，O_EXCL 创建）；拿不到返回 nil
     func withDataLock<T>(_ body: () -> T) -> T? {
         let lockPath = dataURL.path + ".lock"
         let deadline = Date().addingTimeInterval(2)

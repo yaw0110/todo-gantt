@@ -1,10 +1,12 @@
 // MCP 服务（stdio，按行 JSON-RPC），零依赖。让 agent 直接读写「时段待办」的任务。
 import readline from 'node:readline';
 import { dataFile, mutate, readState } from './datafile.js';
-import { addTask, formatTask, listTasks, parseTaskText, postpone, removeBatch, removeTask, taskJSON, updateTask } from './ops.js';
-import { parseDateText } from './nlp.js';
-import { dateLabel, formatDuration, formatHM, toDateKey } from './core.js';
-import { REPORT_PERIODS, buildReport, reportMarkdown, reportRange } from './report.js';
+import { formatTask, taskJSON } from '../domain/format.js';
+import { addTask, listTasks, parseTaskText, postpone, removeBatch, removeTask, runReport, updateTask } from '../domain/ops.js';
+import { parseDateText } from '../domain/nlp.js';
+import { formatDuration, formatHM } from '../domain/time.js';
+import { dateLabel, toDateKey } from '../domain/dates.js';
+import { REPORT_PERIODS, reportMarkdown } from '../domain/report.js';
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_BATCH = 100; // add_tasks 一次最多新建这么多，防止误操作把 App 塞爆
@@ -209,21 +211,9 @@ function makeTools(file, clock = () => new Date()) {
       run(args) {
         const now = clock();
         const { tasks } = readState(file);
-        const base = args.date ? parseDateText(args.date, now) : toDateKey(now);
-        if (!base) return err(`看不懂日期「${args.date}」`);
-        let range = reportRange(args.period in REPORT_PERIODS ? args.period : 'week', base);
-        if (args.from || args.to) {
-          const from = parseDateText(args.from ?? args.to, now);
-          const to = parseDateText(args.to ?? args.from, now);
-          if (!from || !to) return err('from / to 日期看不懂');
-          range = { from, to };
-        }
-        try {
-          const r = buildReport(tasks, { from: range.from, to: range.to, now });
-          return text(`${reportMarkdown(r)}${json(r)}`);
-        } catch (e) {
-          return err(e.message);
-        }
+        const r = runReport(tasks, args, now);
+        if (r.error) return err(r.error);
+        return text(`${reportMarkdown(r.report)}${json(r.report)}`);
       },
     },
     {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as C from '../src/core.js';
+import * as C from './helpers/domain.js';
 
 test('parseHM / formatHM', () => {
   assert.equal(C.parseHM('9'), 540);

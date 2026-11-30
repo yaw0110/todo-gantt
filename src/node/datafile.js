@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULT_SETTINGS, parseState, serializeState } from './core.js';
+import { DEFAULT_SETTINGS, parseState, serializeState } from '../domain/state.js';
 
 export function dataDir(env = process.env) {
   return env.TODO_GANTT_DATA_DIR || path.join(os.homedir(), 'Library', 'Application Support', 'TodoGantt');

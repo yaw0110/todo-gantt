@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addTask, findTask, listTasks, removeBatch, removeTask, updateTask, postpone } from '../src/ops.js';
-import { parseDateText } from '../src/nlp.js';
+import { addTask, findTask, listTasks, postpone, removeBatch, removeTask, runReport, updateTask } from '../src/domain/ops.js';
+import { parseDateText } from '../src/domain/nlp.js';
 
 const now = new Date(2026, 10, 30, 10, 0); // 周一
 const pick = (t) => ({ title: t.title, date: t.date, start: t.start, end: t.end, category: t.category });
@@ -88,4 +88,17 @@ test('批量删除：按时间段 / 整周 / 整天 / ids / 预览', () => {
   assert.ok(removeBatch(tasks, { date: 'today' }, now).error); // 不给时段也不给 whole_day：拒绝
   assert.ok(removeBatch(tasks, { ids: ['不存在'] }, now).error);
   assert.equal(removeBatch(tasks, { date: 'today', start: '21:00', end: '22:00' }, now).removed.length, 0);
+});
+
+test('报表参数：周期 / 日期 / 区间，错误走 error 不抛异常', () => {
+  const tasks = addTask([], { title: '写方案', date: '2026-11-30', start: '9:00', end: '10:00' }, now).tasks;
+  const week = runReport(tasks, { period: 'week', date: '2026-12-02' }, now);
+  assert.equal(week.report.range.from, '2026-11-30');
+  assert.equal(week.report.totals.tasks, 1);
+  assert.equal(runReport(tasks, { period: 'nope' }, now).report.range.days, 7); // 周期不认识就按本周
+  assert.equal(runReport(tasks, { from: '2026-11-30' }, now).report.range.days, 1);
+  assert.equal(runReport(tasks, { from: 'today', to: '2026-12-06' }, now).report.range.days, 7);
+  assert.match(runReport(tasks, { date: '乱写' }, now).error, /看不懂日期/);
+  assert.match(runReport(tasks, { from: '乱写' }, now).error, /日期看不懂/);
+  assert.ok(runReport(tasks, { from: '2026-12-02', to: '2026-12-01' }, now).error);
 });

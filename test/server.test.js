@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startServer } from '../server/index.js';
-import { mutate } from '../src/datafile.js';
-import { addTask } from '../src/ops.js';
+import { startServer } from '../src/node/server.js';
+import { mutate } from '../src/node/datafile.js';
+import { addTask } from '../src/domain/ops.js';
 
 async function boot(t, env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-server-'));
@@ -90,6 +90,8 @@ test('任务、报表、远程 MCP', async (t) => {
   assert.match(await r.text(), /^# 时段待办报表/);
   r = await req('/api/report?period=month');
   assert.equal((await r.json()).bySource.agent.via.api, 1);
+  assert.equal((await req('/api/report?date=乱写')).status, 400); // 以前会抛 500
+  assert.equal((await req('/api/report?from=2026-12-02&to=2026-12-01')).status, 400);
   const rpc = async (body) => (await req('/mcp', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })).json();
   const init = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
   assert.equal(init.result.serverInfo.name, 'todo-gantt');
@@ -101,12 +103,14 @@ test('任务、报表、远程 MCP', async (t) => {
   assert.equal((await req('/mcp')).status, 405);
 });
 
-test('静态文件：只给页面需要的，Node 专用和越界路径一律 404', async (t) => {
+test('静态文件：只给浏览器那两层（web、domain），node 层和越界路径一律 404', async (t) => {
   const { req } = await boot(t);
-  assert.equal((await req('/src/app.js')).status, 200);
-  assert.equal((await req('/src/ui/chart.js')).status, 200);
-  assert.equal((await req('/src/styles.css')).headers.get('content-type'), 'text/css; charset=utf-8');
-  for (const p of ['/src/datafile.js', '/src/mcp.js', '/server/index.js', '/package.json', '/src/../package.json', '/%2e%2e/package.json', '/.git/config']) {
+  assert.equal((await req('/src/web/app.js')).status, 200);
+  assert.equal((await req('/src/web/ui/chart.js')).status, 200);
+  assert.equal((await req('/src/domain/task.js')).status, 200);
+  assert.equal((await req('/src/web/styles.css')).headers.get('content-type'), 'text/css; charset=utf-8');
+  for (const p of ['/src/node/datafile.js', '/src/node/mcp.js', '/src/node/server.js', '/bin/todo-gantt.js', '/package.json',
+    '/src/web/../node/mcp.js', '/src/web/../../package.json', '/%2e%2e/package.json', '/.git/config', '/Dockerfile']) {
     assert.equal((await req(p)).status, 404, p);
   }
 });

@@ -1,6 +1,8 @@
 // 编辑 / 新建任务的弹窗
 import { $ } from '../dom.js';
-import { DAY_MIN, dateLabel, formatHM, isValidDateKey, normalizeTask, parseHM, uid } from '../core.js';
+import { DAY_MIN, formatHM, parseHM } from '../../domain/time.js';
+import { dateLabel, isValidDateKey } from '../../domain/dates.js';
+import { normalizeTask, uid } from '../../domain/task.js';
 import { closeCalendar, toggleCalendar } from '../calendar.js';
 
 // <input type=time> 放不下 24:00，用 23:59 表示一天结束
@@ -67,9 +69,10 @@ export function setupEditor(app) {
     });
     if (editingId) app.store.update(editingId, task);
     else app.store.add(task);
-    if (task.date !== app.selected && app.store.state.settings.view === 'day') app.selected = task.date;
+    const followsTask = task.date !== app.selected && app.store.state.settings.view === 'day';
     dialog.close();
-    app.render();
+    if (followsTask) app.goTo(task.date); // 改到别的日期：跟过去
+    else app.render();
   });
 
   $('cancelBtn').addEventListener('click', () => dialog.close());

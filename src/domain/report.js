@@ -1,10 +1,9 @@
 // 分析报表：纯函数，App / CLI / MCP / 服务共用。
 // 统计一段日期内的任务：时间花在哪、计划 vs 完成、完成率、过时、最忙时段、每日趋势、App 与 agent 来源对比，
 // 并和上一个同样长度的周期比较，给出几条中文结论。
-import {
-  addDays, dateLabel, formatDuration, formatHM, isAgentSource, isValidDateKey, parseDateKey,
-  taskStatus, toDateKey, weekStart,
-} from './core.js';
+import { formatDuration, formatHM } from './time.js';
+import { addDays, dateLabel, isValidDateKey, parseDateKey, toDateKey, weekStart } from './dates.js';
+import { isAgentSource, taskStatus } from './task.js';
 
 export const REPORT_PERIODS = { week: '本周', month: '本月', last7: '近 7 天', last30: '近 30 天' };
 

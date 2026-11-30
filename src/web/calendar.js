@@ -1,7 +1,7 @@
 // 自绘的月历小窗：替代系统日期选择器（WKWebView 里系统的那个选完不收起）。
 // 选中日期、点外面、按 Esc 都会收起；同一时间只开一个。
 import { h } from './dom.js';
-import { addDays, parseDateKey, toDateKey, weekStart } from './core.js';
+import { addDays, parseDateKey, toDateKey, weekStart } from '../domain/dates.js';
 
 let current = null; // { el, anchor }
 

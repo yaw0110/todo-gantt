@@ -1,9 +1,10 @@
 // 任务的增删改查，供 CLI 与 MCP 共用。纯函数：输入任务数组，返回新数组，不碰文件。
-import {
-  DAY_MIN, DEFAULT_DURATION, STATUS_LABEL, addDays, dateLabel, formatDuration, formatHM, normalizeTask, parseHM,
-  postponeUnfinished, suggestStart, taskStatus, tasksInRange, tasksOn, toDateKey, uid, weekDays,
-} from './core.js';
+import { DAY_MIN, DEFAULT_DURATION, parseHM } from './time.js';
+import { addDays, toDateKey, weekDays } from './dates.js';
+import { normalizeTask, postponeUnfinished, suggestStart, tasksInRange, tasksOn, uid } from './task.js';
 import { inferCategory, parseDateText, parseQuickAdd } from './nlp.js';
+import { formatTask } from './format.js';
+import { REPORT_PERIODS, buildReport, reportRange } from './report.js';
 
 const fail = (error) => ({ error });
 
@@ -164,6 +165,27 @@ export function removeBatch(tasks, q = {}, now = new Date()) {
   return { tasks: keep, removed: picked, dryRun: Boolean(q.dry_run) };
 }
 
+/**
+ * 按参数出报表（CLI、MCP、服务共用）：{ period: week|month|last7|last30, date, from, to }。
+ * 返回 { report } 或 { error }；日期看不懂、区间颠倒都走 error，不抛异常。
+ */
+export function runReport(tasks, { period, date, from, to } = {}, now = new Date()) {
+  const base = date ? parseDateText(date, now) : toDateKey(now);
+  if (!base) return fail(`看不懂日期「${date}」`);
+  let range = reportRange(period in REPORT_PERIODS ? period : 'week', base);
+  if (from || to) {
+    const a = parseDateText(from ?? to, now);
+    const b = parseDateText(to ?? from, now);
+    if (!a || !b) return fail('from / to 日期看不懂');
+    range = { from: a, to: b };
+  }
+  try {
+    return { report: buildReport(tasks, { from: range.from, to: range.to, now }) };
+  } catch (e) {
+    return fail(e.message);
+  }
+}
+
 export function postpone(tasks, date) {
   const r = postponeUnfinished(tasks, date);
   return { tasks: r.tasks, moved: r.moved, to: addDays(date, 1) };
@@ -190,20 +212,4 @@ export function listTasks(tasks, { date, from, to, week, includeDone = true } = 
     .filter((t) => t.date >= lo && t.date <= hi && (includeDone || !t.done))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.start - b.start || a.end - b.end));
   return { tasks: out, from: lo, to: hi };
-}
-
-const shortId = (t) => t.id.slice(0, 8);
-
-export function formatTask(t, now = new Date()) {
-  const status = STATUS_LABEL[taskStatus(t, now)];
-  return `${shortId(t)}  ${dateLabel(t.date)}  ${formatHM(t.start)}–${formatHM(t.end)}（${formatDuration(t.end - t.start)}）  ${t.title}`
-    + `${t.category ? ` #${t.category}` : ''}  [${status}]${t.note ? `\n          备注：${t.note}` : ''}`;
-}
-
-/** 给 agent 的结构化结果 */
-export function taskJSON(t, now = new Date()) {
-  return {
-    id: t.id, title: t.title, date: t.date, start: formatHM(t.start), end: formatHM(t.end),
-    duration_minutes: t.end - t.start, category: t.category, note: t.note, done: t.done, status: taskStatus(t, now),
-  };
 }

@@ -178,40 +178,68 @@ App 的数据在 `~/Library/Application Support/TodoGantt/data.json`（每次启
 
 ## 架构
 
+### 分层
+
+只允许**向下依赖**；`test/architecture.test.js` 会自动检查，违规直接失败。
+
 ```
-mac/main.swift ──────────── 原生外壳：窗口、中文菜单、缩放、文件面板
-   │  todogantt://app/  读包内页面          ▲ 监视数据目录，外部改动 → todoApp.externalUpdate()
-   │  messageHandlers.store  写 data.json ──┘
-   ▼
-server/index.js ─── 多端同步服务（Docker）：页面 + /api/state（版本号比对）+ SSE + /mcp + /api/report
-   │  页面由服务打开时走 src/remote.js（冲突 / 外部改动同样三方合并）
-   ▼
-index.html + src/app.js ─── 页面入口：建 store 和共享的 app 对象，装配 src/ui/*
-   ├─ src/ui/         topbar · sidebar · quickadd · editor · chart · selection · keys · external · report · toast
-   ├─ src/gantt.js    甘特图 DOM 渲染          src/calendar.js  自绘月历
-   ├─ src/store.js    状态 + 撤销栈 + 持久化    src/platform.js  App / 浏览器 差异（存储、导出、原生桥）
-   └─ src/dom.js      h() 构造 DOM（文本只走 textContent）
-        │
-        ▼  纯逻辑（浏览器、Node 共用，不碰 DOM / 文件）
-   src/core.js  时间日期、吸附、状态、泳道、冲突、存档格式、共享常量
-   src/nlp.js   中文一句话解析
-   src/ops.js   任务增删改查（页面的一句话添加、CLI、MCP、服务共用）
-   src/report.js  分析报表（App、CLI、MCP、服务共用）
-        ▲
-bin/todo-gantt.js ─ CLI ─┬─ src/datafile.js  读写 data.json（锁 + 原子写）
-                         └─ src/mcp.js       MCP 服务（stdio JSON-RPC）
+入口      bin/todo-gantt.js（CLI / MCP / serve）      mac/main.swift（Mac 原生壳）      Dockerfile
+            │                                            │ 载入页面、监视数据文件
+            ▼                                            ▼
+适配层   src/node/  ─ 文件、MCP、服务      src/web/  ─ 页面（浏览器 / WKWebView / PWA）
+            │  只依赖 domain                    │  只依赖 domain
+            └───────────────┬────────────────────┘
+                            ▼
+领域层   src/domain/  ─ 纯逻辑，浏览器和 Node 共用，不碰 DOM / 文件 / 网络
 ```
+
+**domain（领域层）**：依赖方向 `time → dates → task → state`，`nlp`、`format`、`report` 只依赖它们，`ops` 在最上面。
+
+| 模块 | 职责 |
+|---|---|
+| `time.js` | 「当天第几分钟」的解析 / 格式化、15 分钟吸附、甘特条拖动时的区间计算 |
+| `dates.js` | `YYYY-MM-DD` 日期的加减、周起点、中文标签 |
+| `task.js` | 任务规整、状态（进行中 / 已过时…）、泳道、冲突、统计、横轴窗口、顺延、分类配色、共享常量 |
+| `state.js` | 设置、存档文本读写、导入合并、三方合并 |
+| `nlp.js` | 中文一句话解析（规则，不是大模型） |
+| `format.js` | 把任务格式化成给人 / agent 读的文字与 JSON |
+| `report.js` | 分析报表（App、CLI、MCP、服务共用） |
+| `ops.js` | 任务增删改查、批量删除、顺延、按参数出报表（页面的一句话添加、CLI、MCP、服务共用） |
+
+**web（页面层）**：`app.js` 是唯一的装配点——建 store 和共享的 `app` 对象，把各界面模块接上；界面模块互不引用，只通过 `app`（`store`、`selected`、`toast`、`goTo`、`showDay`、`render`、`openEditor`、`toggleDone`、`undo`）协作。
+
+| 模块 | 职责 |
+|---|---|
+| `app.js` | 入口：装配、渲染节奏、给原生层的 `window.todoApp` |
+| `platform.js` / `remote.js` | 数据存在哪：服务模式（`remote.js`，版本号比对 + SSE）/ Mac 本机（原生桥）/ 浏览器（localStorage） |
+| `store.js` | 状态、撤销栈、持久化（存储可注入） |
+| `gantt.js` · `calendar.js` · `dom.js` | 甘特图渲染 · 自绘月历 · `h()` 构造 DOM（文本只走 textContent） |
+| `ui/` | `topbar` `sidebar` `quickadd` `editor` `chart` `selection` `keys` `external` `report` `toast`，一个模块一块界面 |
+
+**node（适配层）**：`datafile.js` 读写 data.json（锁 + 原子写 + 写前快照 + 坏文件拒写 + 版本号比对）；`mcp.js` MCP 消息处理，stdio 与 HTTP 共用；`server.js` 多端同步服务。服务只对外提供 `src/web` 和 `src/domain`，`src/node` 永远不对外，Mac App 包里也不带。
+
+### 数据流
+
+```
+Mac App（本机模式）  页面 ⇄ 原生桥 ⇄ data.json ⇄ CLI / stdio MCP        （同一把锁；外部改动由 App 监视并三方合并）
+Mac App / 浏览器 / PWA（服务模式）  页面 ⇄ HTTP + SSE ⇄ server.js ⇄ data.json ⇄ 远程 agent（/mcp、/api）
+```
+
+### 其它目录
 
 | 目录 / 文件 | 作用 |
 |---|---|
-| `mac/` | `main.swift` 外壳、`Info.plist`（版本号构建时从 package.json 写入）、`make-icon.swift` 画图标 |
-| `scripts/build-mac.sh` | 编译 Swift、同步页面（rsync --delete）、做图标、ad-hoc 签名；`--install` 同步到 ~/Applications |
-| `server/index.js` | 多端同步服务（`todo-gantt serve`） |
+| `mac/` | `main.swift` 原生壳（窗口、菜单、缩放、文件面板、连接服务器）、`Info.plist`（版本构建时从 package.json 写入）、`make-icon.swift` |
+| `scripts/` | `build-mac.sh`（编译 Swift、同步页面、做图标、签名）、`serve.js`（浏览器调试 / e2e 用的本地静态服务） |
 | `Dockerfile`、`docker-compose.yml`、`.env.example` | Docker 部署 |
 | `manifest.webmanifest`、`sw.js`、`icons/` | 安装为应用（PWA） |
-| `scripts/serve.js` | 零依赖本地静态服务（浏览器调试 / e2e 用），只监听 127.0.0.1 |
-| `test/*.test.js` | 单元测试：core / nlp / store / ops / report / cli-mcp（含并发写、MCP 握手）/ server |
+| `test/*.test.js` | 单元测试：domain、store、nlp、ops、report、cli-mcp（含并发写、MCP 握手）、server、**architecture（分层规则）** |
 | `test/e2e/` | 浏览器端到端测试：界面主流程、月历、服务模式 |
+
+### 已知遗留
+
+- `src/web/styles.css`（约 900 行）还是一个文件：各块样式交错追加，拆分后要靠逐屏对比才能确认没改坏，暂未拆。
+- 数据目录路径在 `src/node/datafile.js` 和 `mac/main.swift` 里各有一份，存储键 `todo-gantt:v1` 在 `src/web/store.js`，改一处要同步另一处（AGENTS.md 有提醒）。
 
 ## 开发与测试
 

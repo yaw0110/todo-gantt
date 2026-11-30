@@ -2,9 +2,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startServer } from '../../server/index.js';
-import { mutate, readState } from '../../src/datafile.js';
-import { addTask, updateTask } from '../../src/ops.js';
+import { startServer } from '../../src/node/server.js';
+import { mutate, readState } from '../../src/node/datafile.js';
+import { addTask, updateTask } from '../../src/domain/ops.js';
 
 export default async function run({ browser, ok }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-e2e-server-'));

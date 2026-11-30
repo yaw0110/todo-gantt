@@ -13,16 +13,17 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compareAndWrite, dataDir, dataFile, hashText, mutate, readState, readText } from '../src/datafile.js';
-import { createMcpHandler } from '../src/mcp.js';
-import { addTask, listTasks, taskJSON } from '../src/ops.js';
-import { REPORT_PERIODS, buildReport, reportMarkdown, reportRange } from '../src/report.js';
-import { parseDateText } from '../src/nlp.js';
-import { toDateKey } from '../src/core.js';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+import { compareAndWrite, dataDir, dataFile, hashText, mutate, readState, readText } from './datafile.js';
+import { createMcpHandler } from './mcp.js';
+import { taskJSON } from '../domain/format.js';
+import { addTask, listTasks, runReport } from '../domain/ops.js';
+import { reportMarkdown } from '../domain/report.js';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
 const MAX_BODY = 2 * 1024 * 1024;
-const NODE_ONLY = new Set(['src/datafile.js', 'src/mcp.js']);
+// 对外提供的静态文件只来自「浏览器能跑的两层」：src/web（页面）和 src/domain（纯逻辑）。src/node 永远不对外。
+const PUBLIC_DIRS = ['src/web/', 'src/domain/'];
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -109,14 +110,14 @@ export function startServer({ env = process.env, port = Number(env.PORT || 8080)
     const text = readText(file);
     const boot = JSON.stringify({ text, rev: hashText(text ?? '') }).replace(/</g, '\\u003c');
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
-      .replace('<script type="module" src="src/app.js"></script>', `<script>window.__TODO_GANTT_SERVER__ = ${boot};</script>\n  <script type="module" src="src/app.js"></script>`);
+      .replace('<script type="module" src="src/web/app.js"></script>', `<script>window.__TODO_GANTT_SERVER__ = ${boot};</script>\n  <script type="module" src="src/web/app.js"></script>`);
     send(res, 200, html, TYPES['.html'], { 'referrer-policy': 'no-referrer' });
   }
 
   function serveStatic(res, rel) {
     const p = path.normalize(path.join(root, rel));
-    const ok = (rel.startsWith('src/') || rel === 'manifest.webmanifest' || rel === 'sw.js' || rel.startsWith('icons/'))
-      && !NODE_ONLY.has(rel) && p.startsWith(root) && fs.existsSync(p) && fs.statSync(p).isFile();
+    const ok = (PUBLIC_DIRS.some((d) => rel.startsWith(d)) || rel === 'manifest.webmanifest' || rel === 'sw.js' || rel.startsWith('icons/'))
+      && p.startsWith(root) && fs.existsSync(p) && fs.statSync(p).isFile();
     if (!ok) return send(res, 404, { error: 'not found' });
     send(res, 200, fs.readFileSync(p), TYPES[path.extname(p)] ?? 'application/octet-stream');
   }
@@ -197,13 +198,9 @@ export function startServer({ env = process.env, port = Number(env.PORT || 8080)
 
       if (route === 'api/report' && req.method === 'GET') {
         const q = Object.fromEntries(url.searchParams);
-        const now = new Date();
-        const base = q.date ? parseDateText(q.date, now) : toDateKey(now);
-        if (!base) return send(res, 400, { error: '日期看不懂' });
-        let range = reportRange(q.period in REPORT_PERIODS ? q.period : 'week', base);
-        if (q.from || q.to) range = { from: parseDateText(q.from ?? q.to, now), to: parseDateText(q.to ?? q.from, now) };
-        const r = buildReport(readState(file).tasks, { from: range.from, to: range.to, now });
-        return q.format === 'md' ? send(res, 200, reportMarkdown(r), 'text/markdown; charset=utf-8') : send(res, 200, r);
+        const r = runReport(readState(file).tasks, q, new Date());
+        if (r.error) return send(res, 400, r);
+        return q.format === 'md' ? send(res, 200, reportMarkdown(r.report), 'text/markdown; charset=utf-8') : send(res, 200, r.report);
       }
 
       if (route === 'mcp') {

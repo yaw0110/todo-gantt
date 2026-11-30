@@ -18,7 +18,6 @@ COPY --chown=node:node package.json index.html manifest.webmanifest sw.js ./
 COPY --chown=node:node icons ./icons
 COPY --chown=node:node bin ./bin
 COPY --chown=node:node src ./src
-COPY --chown=node:node server ./server
 
 USER node
 VOLUME /data

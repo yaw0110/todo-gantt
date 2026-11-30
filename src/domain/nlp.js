@@ -1,7 +1,9 @@
 // 一句话任务解析（中文为主）。纯函数，不碰 DOM。
 //   '明天上午10点和产品开会一个半小时'  '周三下午3-5点 评审 #工作'  '半小时后 给妈妈打电话'
 //   '9:00-10:30 写周报'  '晚上八点到十点 看书'  '写代码到11点'  '读书 1.5h'
-import { DAY_MIN, DEFAULT_DURATION, DEFAULT_START, addDays, clamp, isValidDateKey, minutesOf, snapUp, toDateKey, weekStart } from './core.js';
+import { DAY_MIN, DEFAULT_DURATION, clamp, minutesOf, snapUp } from './time.js';
+import { addDays, isValidDateKey, toDateKey, weekStart } from './dates.js';
+import { DEFAULT_START } from './task.js';
 
 // ---------- 中文数字 ----------
 

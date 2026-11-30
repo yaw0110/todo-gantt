@@ -1,7 +1,9 @@
 // 一句话添加：边输边在框内预览解析结果，回车保存
 import { $, h } from '../dom.js';
-import { parseTaskText } from '../ops.js';
-import { dateLabel, formatDuration, formatHM, normalizeTask, uid } from '../core.js';
+import { parseTaskText } from '../../domain/ops.js';
+import { formatDuration, formatHM } from '../../domain/time.js';
+import { dateLabel } from '../../domain/dates.js';
+import { normalizeTask, uid } from '../../domain/task.js';
 
 export function setupQuickAdd(app) {
   const input = $('quickInput');

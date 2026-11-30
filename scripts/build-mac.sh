@@ -20,7 +20,8 @@ plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Inf
 plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
 
 echo "· 同步页面（与源码保持一致，删掉已不存在的旧文件）"
-rsync -a --delete --delete-excluded --exclude='src/datafile.js' --exclude='src/mcp.js' --include='index.html' --include='src/***' --exclude='*' ./ "$APP/Contents/Resources/web/"
+# 只带浏览器能跑的两层：页面 src/web 和纯逻辑 src/domain；src/node（文件、MCP、服务）不进 App
+rsync -a --delete --delete-excluded --include='index.html' --include='src/' --include='src/web/***' --include='src/domain/***' --exclude='*' ./ "$APP/Contents/Resources/web/"
 
 if [ ! -f "$BUILD/AppIcon.icns" ] || [ mac/make-icon.swift -nt "$BUILD/AppIcon.icns" ]; then
   echo "· 生成图标"

@@ -1,10 +1,9 @@
 // 甘特图渲染：只产出 DOM，交互（拖拽、点击）由 app.js 在容器上统一委托。
 // 日视图左列就是待办清单（点一下切换完成、✎ 编辑），右侧时间轴与之逐行对齐。
 import { h } from './dom.js';
-import {
-  STATUS_LABEL, assignLanes, colorIndex, dateLabel, formatDuration, formatHM,
-  minutesOf, parseDateKey, summarize, taskStatus, toDateKey, weekdayLabel,
-} from './core.js';
+import { formatDuration, formatHM, minutesOf } from '../domain/time.js';
+import { dateLabel, parseDateKey, toDateKey, weekdayLabel } from '../domain/dates.js';
+import { STATUS_LABEL, assignLanes, colorIndex, summarize, taskStatus } from '../domain/task.js';
 
 const pctOf = ([lo, hi]) => (m) => ((m - lo) / (hi - lo)) * 100;
 

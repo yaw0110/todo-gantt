@@ -3,7 +3,8 @@
 // 与 App 里还没写进文件的改动做三方合并（谁的改动都不丢）；合并结果和文件不同就写回。
 // 提示改了什么、让新增 / 改动的任务闪一下，整个过程可撤销。
 import { markTask } from '../dom.js';
-import { dateLabel, mergeThreeWay, parseState, sameTaskList } from '../core.js';
+import { dateLabel } from '../../domain/dates.js';
+import { mergeThreeWay, parseState, sameTaskList } from '../../domain/state.js';
 
 const FLASH_MS = 2500;
 

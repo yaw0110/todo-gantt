@@ -1,6 +1,8 @@
 // 时间刻度上的框选：拖出一个时段 → 高亮落在里面的任务 → 回车 / Delete 删除，或「标为完成」
 import { $, h, markTask } from '../dom.js';
-import { SNAP, clamp, dateLabel, formatHM, snap, tasksInRange, weekDays } from '../core.js';
+import { SNAP, clamp, formatHM, snap } from '../../domain/time.js';
+import { dateLabel, weekDays } from '../../domain/dates.js';
+import { tasksInRange } from '../../domain/task.js';
 
 export function setupSelection(app) {
   let selection = null; // { dates, start, end }

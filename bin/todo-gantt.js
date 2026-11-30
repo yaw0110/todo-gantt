@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // 时段待办 CLI：读写 Mac App 的数据文件；`todo-gantt mcp` 以 MCP 服务运行。
 import fs from 'node:fs';
-import { backupDir, dataFile, listBackups, mutate, readState, restoreBackup } from '../src/datafile.js';
-import { addTask, formatTask, listTasks, parseTaskText, postpone, removeBatch, removeTask, taskJSON, updateTask } from '../src/ops.js';
-import { parseDateText } from '../src/nlp.js';
-import { dateLabel, formatDuration, formatHM, toDateKey } from '../src/core.js';
-import { startMcp } from '../src/mcp.js';
-import { startServer } from '../server/index.js';
-import { REPORT_PERIODS, buildReport, reportMarkdown, reportRange } from '../src/report.js';
+import { backupDir, dataFile, listBackups, mutate, readState, restoreBackup } from '../src/node/datafile.js';
+import { formatTask, taskJSON } from '../src/domain/format.js';
+import { addTask, listTasks, parseTaskText, postpone, removeBatch, removeTask, runReport, updateTask } from '../src/domain/ops.js';
+import { parseDateText } from '../src/domain/nlp.js';
+import { formatDuration, formatHM } from '../src/domain/time.js';
+import { dateLabel, toDateKey } from '../src/domain/dates.js';
+import { startMcp } from '../src/node/mcp.js';
+import { startServer } from '../src/node/server.js';
+import { REPORT_PERIODS, reportMarkdown } from '../src/domain/report.js';
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -141,18 +143,9 @@ try {
     case 'report': {
       const period = pos[0] ?? 'week';
       if (!(period in REPORT_PERIODS)) die(`周期只能是 ${Object.keys(REPORT_PERIODS).join(' / ')}`);
-      const base = opt.date ? parseDateText(opt.date, now) : toDateKey(now);
-      if (!base) die(`看不懂日期「${opt.date}」`);
-      let range = reportRange(period, base);
-      if (opt.from || opt.to) {
-        const from = parseDateText(opt.from ?? opt.to, now);
-        const to = parseDateText(opt.to ?? opt.from, now);
-        if (!from || !to) die('--from / --to 日期看不懂');
-        range = { from, to };
-      }
-      const r = buildReport(readState(file).tasks, { from: range.from, to: range.to, now });
-      if (opt.json) console.log(JSON.stringify(r, null, 2));
-      else process.stdout.write(reportMarkdown(r));
+      const { report } = check(runReport(readState(file).tasks, { period, date: opt.date, from: opt.from, to: opt.to }, now));
+      if (opt.json) console.log(JSON.stringify(report, null, 2));
+      else process.stdout.write(reportMarkdown(report));
       break;
     }
     case 'backups': {

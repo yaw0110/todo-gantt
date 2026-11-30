@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createStore, STORAGE_KEY } from '../src/store.js';
+import { STORAGE_KEY, createStore } from '../src/web/store.js';
 
 const memory = () => {
   const m = new Map();
