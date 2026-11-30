@@ -1,0 +1,89 @@
+# 每次推送 / PR：单元测试（含架构规则）、三平台 CLI 单文件打包冒烟、Mac App 通用包构建、Docker 镜像构建 + 启动冒烟。
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 单元测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  cli:
+    name: CLI 单文件（${{ matrix.os }}）
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/build-cli.mjs
+      - name: 冒烟（不用 node，直接跑打出来的可执行文件）
+        shell: bash
+        run: |
+          BIN=$(ls dist/cli/todo-gantt-* | head -1)
+          export TODO_GANTT_DATA_DIR="$RUNNER_TEMP/tg-data"
+          "$BIN" --version
+          "$BIN" add --title smoke --date today --start 09:00 --end 10:00
+          "$BIN" list today --json | grep -q '"title": "smoke"'
+          "$BIN" report --json | grep -q '"tasks": 1'
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | "$BIN" mcp | head -c 200 &
+          sleep 3 || true
+
+  mac-app:
+    name: Mac App（通用二进制）
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: ./scripts/build-mac.sh --universal --zip
+      - name: 检查架构与签名
+        run: |
+          lipo -archs "dist/时段待办.app/Contents/MacOS/TodoGantt" | grep -q arm64
+          lipo -archs "dist/时段待办.app/Contents/MacOS/TodoGantt" | grep -q x86_64
+          codesign --verify --deep "dist/时段待办.app"
+          test ! -e "dist/时段待办.app/Contents/Resources/web/src/node"
+
+  docker:
+    name: Docker 镜像
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t todo-gantt:ci .
+      - name: 启动冒烟
+        run: |
+          docker run -d --name tg -p 8080:8080 -e TODO_GANTT_TOKEN=ci-token todo-gantt:ci
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:8080/healthz && break || sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/state)" = 401
+          curl -fs -H 'Authorization: Bearer ci-token' http://127.0.0.1:8080/api/state >/dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-token' http://127.0.0.1:8080/src/node/server.js)" = 404
+          docker logs tg

@@ -1,18 +1,42 @@
 #!/usr/bin/env bash
-# 构建 macOS App：dist/时段待办.app。加 --install 再同步到 ~/Applications。
+# 构建 macOS App：dist/时段待办.app。
+#   --install    再同步到 ~/Applications
+#   --universal  同时编译 Apple 芯片（arm64）和 Intel（x86_64），合成一个通用二进制（发布用；默认只编译本机架构，更快）
+#   --zip        再打成 dist/TodoGantt-<版本>-macos[-universal].zip（发布用）
 # 版本号只在 package.json 里维护，构建时写进 Info.plist。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+INSTALL=0; UNIVERSAL=0; ZIP=0
+for arg in "$@"; do
+  case "$arg" in
+    --install) INSTALL=1 ;;
+    --universal) UNIVERSAL=1 ;;
+    --zip) ZIP=1 ;;
+    *) echo "未知参数：$arg（可用 --install --universal --zip）" >&2; exit 2 ;;
+  esac
+done
 
 APP="dist/时段待办.app"
 BUILD="dist/.build"
 VERSION=$(node -p "require('./package.json').version")
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/web" "$BUILD"
 
-echo "· 编译 Swift 外壳"
-swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
-  -framework Cocoa -framework WebKit -framework UniformTypeIdentifiers \
-  mac/main.swift -o "$APP/Contents/MacOS/TodoGantt"
+compile() { # 架构 输出文件
+  swiftc -O -swift-version 5 -target "$1-apple-macos13.0" \
+    -framework Cocoa -framework WebKit -framework UniformTypeIdentifiers \
+    mac/main.swift -o "$2"
+}
+if [ "$UNIVERSAL" = 1 ]; then
+  echo "· 编译 Swift 外壳（arm64 + x86_64）"
+  compile arm64 "$BUILD/TodoGantt-arm64"
+  compile x86_64 "$BUILD/TodoGantt-x86_64"
+  lipo -create "$BUILD/TodoGantt-arm64" "$BUILD/TodoGantt-x86_64" -output "$APP/Contents/MacOS/TodoGantt"
+  rm -f "$BUILD/TodoGantt-arm64" "$BUILD/TodoGantt-x86_64"
+else
+  echo "· 编译 Swift 外壳（$(uname -m)）"
+  compile "$(uname -m)" "$APP/Contents/MacOS/TodoGantt"
+fi
 
 echo "· 写 Info.plist（版本 $VERSION）"
 cp mac/Info.plist "$APP/Contents/Info.plist"
@@ -42,10 +66,19 @@ if ! out=$(codesign --force --sign - "$APP" 2>&1); then
   exit 1
 fi
 
-if [ "${1:-}" = "--install" ]; then
+ARCHS=$(lipo -archs "$APP/Contents/MacOS/TodoGantt")
+echo "已生成 $APP（$VERSION，$ARCHS）"
+
+if [ "$ZIP" = 1 ]; then
+  SUFFIX=macos; [ "$UNIVERSAL" = 1 ] && SUFFIX=macos-universal
+  ZIPFILE="dist/TodoGantt-$VERSION-$SUFFIX.zip"
+  rm -f "$ZIPFILE"
+  ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIPFILE"
+  echo "已打包 $ZIPFILE（$(du -h "$ZIPFILE" | cut -f1)）"
+fi
+
+if [ "$INSTALL" = 1 ]; then
   mkdir -p "$HOME/Applications/时段待办.app"
   rsync -a --delete "$APP/" "$HOME/Applications/时段待办.app/"
   echo "已安装到 ~/Applications/时段待办.app（$VERSION）"
-else
-  echo "已生成 $APP（$VERSION）"
 fi

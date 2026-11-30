@@ -11,7 +11,9 @@
     "mac": "bash scripts/build-mac.sh",
     "mac:install": "bash scripts/build-mac.sh --install",
     "cli:install": "mkdir -p ~/.local/bin && ln -sf \"$PWD/bin/todo-gantt.js\" ~/.local/bin/todo-gantt && echo 已链接到 ~/.local/bin/todo-gantt",
-    "serve": "node bin/todo-gantt.js serve"
+    "serve": "node bin/todo-gantt.js serve",
+    "cli:build": "node scripts/build-cli.mjs",
+    "mac:release": "bash scripts/build-mac.sh --universal --zip"
   },
   "engines": {
     "node": ">=20"

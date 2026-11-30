@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 时段待办 CLI：读写 Mac App 的数据文件；`todo-gantt mcp` 以 MCP 服务运行。
 import fs from 'node:fs';
+import { isSea } from 'node:sea';
 import { backupDir, dataFile, listBackups, mutate, readState, restoreBackup } from '../src/node/datafile.js';
 import { formatTask, taskJSON } from '../src/domain/format.js';
 import { addTask, listTasks, parseTaskText, postpone, removeBatch, removeTask, runReport, updateTask } from '../src/domain/ops.js';
@@ -11,7 +12,10 @@ import { startMcp } from '../src/node/mcp.js';
 import { startServer } from '../src/node/server.js';
 import { REPORT_PERIODS, reportMarkdown } from '../src/domain/report.js';
 
-const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+// 版本号：平时读 package.json；单文件可执行版（scripts/build-cli.mjs）里没有这个文件，构建时注入 __TODO_GANTT_VERSION__
+const VERSION = typeof __TODO_GANTT_VERSION__ === 'string'
+  ? __TODO_GANTT_VERSION__
+  : JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 const HELP = `时段待办 CLI ${VERSION}（数据与 Mac App 共用，App 开着会自动刷新）
 
@@ -167,6 +171,8 @@ try {
       startMcp({ version: VERSION, file });
       break;
     case 'serve':
+      // 单文件可执行版里没有网页文件，服务起不来：给明确的提示，而不是起一个只会 404 的服务
+      if (isSea()) die('单文件版不含网页文件，不能 serve。请用 Docker（docker compose up -d）或 node 运行：node bin/todo-gantt.js serve');
       startServer({ version: VERSION, port: Number(opt.port || process.env.PORT || 8080), host: opt.host || process.env.HOST || '0.0.0.0' });
       break;
     case 'help':

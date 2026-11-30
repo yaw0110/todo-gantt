@@ -29,9 +29,15 @@
 - 日期选择用自绘的 `src/web/calendar.js`，不要用 `<input type=date>`：在 WKWebView 里系统日历选完不会收起。
 - 版本号只改 `package.json`，构建时写进 Info.plist。
 
+## 发布与 CI
+- CI（`.github/workflows/ci.yml`）每次推送 / PR 跑：单元测试、三平台 CLI 单文件打包冒烟、Mac App 通用包构建、Docker 镜像构建 + 启动冒烟。
+- 发布（`release.yml`）：改 `package.json` 版本 → 提交 → 打同名 tag `vX.Y.Z` 并推送，Actions 自动出 Mac App zip、三平台 CLI、sha256、Docker 多架构镜像并建 Release；tag 必须等于 package.json 版本，否则失败。Actions 页手动运行 Release 默认只打包演练，不发布。
+- CLI 单文件（Node SEA）由 `scripts/build-cli.mjs` 生成：入口 `bin/todo-gantt.js` 里不要用只在 ESM 下才有的运行时文件读取（单文件版里没有源码文件），新增读文件的地方要考虑这一点；`serve` 在单文件版里被禁用。
+- 打包用到的 esbuild / postject 只在 CI 里用 npx 临时拉取并固定版本，不进 package.json。
+
 ## 改完要做
 1. `npm test`（含架构规则和服务测试）。动了服务 / Dockerfile：`docker build --build-arg NODE_IMAGE=docker.m.daocloud.io/library/node:22-alpine -t todo-gantt:test .` 后跑起来验一遍。
-2. 动了界面：`PLAYWRIGHT_CORE=<playwright-core 目录> npm run e2e`（本机可用 ~/github/resume-studio/node_modules/playwright-core），并用 README「开发与测试」里的自检截图看日视图、周视图、报表、深色。截图一定要指定临时 `TODO_GANTT_DATA_DIR`，别碰用户真实数据。
+2. 动了界面：`PLAYWRIGHT_CORE=<playwright-core 目录> npm run e2e`（任意装了 playwright-core 的目录；一次性安装：`npm i --prefix /tmp/pw playwright-core`，再 `PLAYWRIGHT_CORE=/tmp/pw/node_modules/playwright-core`），并用 README「开发与测试」里的自检截图看日视图、周视图、报表、深色。截图一定要指定临时 `TODO_GANTT_DATA_DIR`，别碰用户真实数据。
 3. `npm run mac:install` 后重启 App（`osascript -e 'tell application id "local.todogantt.app" to quit'` 再 `open ~/Applications/时段待办.app`）。
 4. 一句话解析改动：把用户给的例句加进 `test/nlp.test.js`。
 5. 提交信息用中文，一句话说清改了什么。

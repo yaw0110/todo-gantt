@@ -1,12 +1,26 @@
 # 时段待办（todo-gantt）
 
+[![CI](https://github.com/yaw0110/todo-gantt/actions/workflows/ci.yml/badge.svg)](https://github.com/yaw0110/todo-gantt/actions/workflows/ci.yml)
+
 按**时间段**安排每天要做的事，用**甘特图**看清一天 / 一周里每个时段在做什么，用**报表**复盘时间花在哪。
 零 npm 依赖。两种用法：
 
 - **单机**：Mac 原生 App，数据在本机文件里，本机 agent 通过 CLI / MCP 直接读写。
 - **多端**：用 Docker 跑「时段待办服务」，Mac App、Windows、浏览器 / 手机、远程 agent 连同一份数据，实时同步。
 
-## 安装与运行
+## 下载（预编译）
+
+到 [Releases](https://github.com/yaw0110/todo-gantt/releases/latest) 下载，每个文件都有 `SHA256SUMS.txt` 校验：
+
+| 文件 | 说明 |
+|---|---|
+| `TodoGantt-*-macos-universal.zip` | Mac App，Apple 芯片和 Intel 通用。**首次打开**：App 是 ad-hoc 签名（没有 Apple 开发者证书），解压后右键 →「打开」，或终端运行 `xattr -cr 时段待办.app` |
+| `todo-gantt-macos-arm64`、`todo-gantt-linux-x64`、`todo-gantt-windows-x64.exe` | CLI + MCP 单文件，**不需要装 Node**；agent 用法见下文。不含 `serve`（多端服务请用 Docker） |
+| `ghcr.io/yaw0110/todo-gantt` | Docker 多端同步服务镜像（amd64 / arm64） |
+
+这些都由 GitHub Actions 在打 tag（`v*`）时自动构建（`.github/workflows/release.yml`）。
+
+## 从源码安装与运行
 
 ```sh
 cd ~/github/todo-gantt

@@ -1,0 +1,150 @@
+# 发布：打 tag（v0.6.0 这样，必须和 package.json 的版本一致）→ 出 Mac App 通用包、三平台 CLI 单文件、sha256、
+# Docker 多架构镜像（ghcr.io），并创建 GitHub Release。
+# 手动运行（Actions 页 → Release → Run workflow）默认只打包不发布，产物在该次运行的 Artifacts 里，用来演练。
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 发布到 ghcr.io（不勾选 = 只打包演练，不推镜像、不建 Release）
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+
+jobs:
+  test:
+    name: 单元测试 + 版本检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: tag 必须等于 package.json 版本
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm test
+
+  mac-app:
+    name: Mac App（通用二进制）
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: ./scripts/build-mac.sh --universal --zip
+      - run: |
+          lipo -archs "dist/时段待办.app/Contents/MacOS/TodoGantt" | grep -q arm64
+          lipo -archs "dist/时段待办.app/Contents/MacOS/TodoGantt" | grep -q x86_64
+          codesign --verify --deep "dist/时段待办.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-app
+          path: dist/TodoGantt-*-macos-universal.zip
+          if-no-files-found: error
+
+  cli:
+    name: CLI 单文件（${{ matrix.os }}）
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/build-cli.mjs
+      - name: 冒烟
+        shell: bash
+        run: |
+          BIN=$(ls dist/cli/todo-gantt-* | head -1)
+          export TODO_GANTT_DATA_DIR="$RUNNER_TEMP/tg-data"
+          "$BIN" --version
+          "$BIN" add --title smoke --date today --start 09:00 --end 10:00
+          "$BIN" list today --json | grep -q '"title": "smoke"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.os }}
+          path: dist/cli/todo-gantt-*
+          if-no-files-found: error
+
+  docker:
+    name: Docker 镜像（amd64 + arm64）
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
+            type=raw,value=dry-run,enable=${{ github.ref_type != 'tag' }}
+      - if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ env.PUBLISH == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    name: 创建 Release
+    needs: [mac-app, cli, docker]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: 汇总 sha256
+        working-directory: artifacts
+        run: |
+          ls -la
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          body: |
+            ## 下载
+
+            | 文件 | 说明 |
+            |---|---|
+            | `TodoGantt-*-macos-universal.zip` | Mac App（Apple 芯片 + Intel）。**首次打开**：App 是本机 ad-hoc 签名、没有 Apple 开发者证书，解压后右键 →「打开」，或在终端运行 `xattr -cr 时段待办.app` |
+            | `todo-gantt-macos-arm64` / `todo-gantt-linux-x64` / `todo-gantt-windows-x64.exe` | CLI + MCP 单文件，不需要装 Node。agent 用法见 README；不含 `serve`（多端服务请用 Docker） |
+            | `ghcr.io/${{ github.repository }}` | Docker 多端同步服务（amd64 / arm64），`docker compose up -d` 或 `docker run`，见 README |
+            | `SHA256SUMS.txt` | 校验和 |
