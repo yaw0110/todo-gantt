@@ -42,6 +42,16 @@ npm run cli:install      # 可选：把 CLI 链接到 ~/.local/bin/todo-gantt
 
 ### Docker 部署（多端同步）
 
+**最快**：直接用发布好的镜像（amd64 / arm64），不用克隆源码：
+
+```sh
+docker run -d --name todo-gantt --restart unless-stopped -p 8080:8080 \
+  -e TODO_GANTT_TOKEN='换成一串足够长的随机字符' -e TZ=Asia/Shanghai \
+  -v todo-gantt-data:/data ghcr.io/yaw0110/todo-gantt:latest
+```
+
+或者从源码构建（可改配置）：
+
 ```sh
 cp .env.example .env          # 改 TODO_GANTT_TOKEN（访问口令）；拉不到 Docker Hub 时打开 NODE_IMAGE 那行用国内镜像站
 docker compose up -d --build
