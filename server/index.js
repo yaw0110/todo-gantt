@@ -133,7 +133,8 @@ export function startServer({ env = process.env, port = Number(env.PORT || 8080)
           if (safeEqual(form.get('token') ?? '', token)) {
             return send(res, 303, '', 'text/plain', {
               location: './',
-              'set-cookie': `tg_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`,
+              // 放在 HTTPS 反向代理后面时（X-Forwarded-Proto: https）cookie 只在 HTTPS 下发送
+              'set-cookie': `tg_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`,
             });
           }
           await new Promise((r) => setTimeout(r, 600)); // 拖慢暴力尝试

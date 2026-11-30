@@ -34,6 +34,9 @@ test('鉴权：健康检查公开，其它要口令；登录写 cookie', async (
   assert.equal(good.status, 303);
   const cookie = good.headers.get('set-cookie').split(';')[0];
   assert.match(good.headers.get('set-cookie'), /HttpOnly/);
+  assert.doesNotMatch(good.headers.get('set-cookie'), /Secure/); // 纯 http 访问时不带 Secure，否则浏览器不存
+  const viaProxy = await fetch(`${base}/login`, { method: 'POST', body: 'token=secret-token', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-proto': 'https' }, redirect: 'manual' });
+  assert.match(viaProxy.headers.get('set-cookie'), /; Secure/); // 在 HTTPS 代理后面就带上
   const page = await fetch(`${base}/`, { headers: { cookie } });
   assert.equal(page.status, 200);
   assert.match(await page.text(), /window\.__TODO_GANTT_SERVER__ = \{"text":null/);

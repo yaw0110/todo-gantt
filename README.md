@@ -38,7 +38,20 @@ docker compose logs todo-gantt   # 没设口令时，这里会打印自动生成
 | Mac App | 菜单「文件 → 连接服务器…」填地址和口令；「文件 → 使用本机数据」切回（本机数据一直保留） |
 | 远程 agent | MCP：`http(s)://<服务地址>/mcp`，请求头 `Authorization: Bearer <口令>`；或 REST：`/api/tasks`、`/api/report` |
 
-想在公网用，请放在 HTTPS 反向代理后面（如 Caddy / Nginx / Tailscale），口令换成足够长的随机串。
+### HTTPS（想完整「安装为应用」、或要在公网用）
+
+浏览器只在 **HTTPS 或 localhost** 下提供完整的「安装为应用」（独立窗口、开始菜单图标）。服务本身只讲 http，在前面套一层 HTTPS 即可（登录 cookie 会自动带上 `Secure`）。下面两种写法**没有在本机实测**（这台机器没有对应环境），配置很短，遇到问题再调：
+
+- **Tailscale（最省事，适合自己的几台设备）**：服务所在机器装好 Tailscale 并登录，运行 `tailscale serve --bg 8080`，其它设备用它给的 `https://<机器名>.<tailnet>.ts.net` 访问，证书自动管理，不暴露到公网。
+- **Caddy（有自己的域名时）**：`Caddyfile` 写
+  ```
+  todo.example.com {
+      reverse_proxy 127.0.0.1:8080
+  }
+  ```
+  Caddy 会自动申请并续期证书；`/api/events`（实时推送）不需要额外配置。
+
+不管哪种，口令都换成足够长的随机串（`openssl rand -base64 24`），并且不要把 8080 端口直接开放到公网。
 
 ## 用法
 
