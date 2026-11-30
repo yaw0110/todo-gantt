@@ -111,6 +111,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false # 不上传构建记录附件（Release 里用不到）
         with:
           context: .
           platforms: ${{ env.PUBLISH == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
@@ -126,10 +128,16 @@ jobs:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
+      # 只下载要发布的附件（Mac App、三个 CLI）；不要用通配全部下载——docker 构建记录那个附件不是合法 zip，会让下载失败
       - uses: actions/download-artifact@v4
         with:
+          pattern: cli-*
           path: artifacts
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-app
+          path: artifacts
       - name: 汇总 sha256
         working-directory: artifacts
         run: |
