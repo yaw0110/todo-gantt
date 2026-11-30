@@ -6,8 +6,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_SETTINGS, parseState, serializeState } from '../domain/state.js';
 
-export function dataDir(env = process.env) {
-  return env.TODO_GANTT_DATA_DIR || path.join(os.homedir(), 'Library', 'Application Support', 'TodoGantt');
+/**
+ * 数据目录：TODO_GANTT_DATA_DIR 优先；否则按各系统的习惯位置——
+ *   macOS    ~/Library/Application Support/TodoGantt（和 Mac App 一致）
+ *   Windows  %APPDATA%\TodoGantt
+ *   Linux    $XDG_DATA_HOME/TodoGantt，默认 ~/.local/share/TodoGantt
+ */
+export function dataDir(env = process.env, platform = process.platform, home = os.homedir()) {
+  if (env.TODO_GANTT_DATA_DIR) return env.TODO_GANTT_DATA_DIR;
+  if (platform === 'darwin') return path.join(home, 'Library', 'Application Support', 'TodoGantt');
+  if (platform === 'win32') return path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'TodoGantt');
+  return path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'TodoGantt');
 }
 export const dataFile = (env = process.env) => path.join(dataDir(env), 'data.json');
 

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listBackups, mutate, readState, restoreBackup } from '../src/node/datafile.js';
+import { dataDir, listBackups, mutate, readState, restoreBackup } from '../src/node/datafile.js';
 import { addTask } from '../src/domain/ops.js';
 
 const bin = fileURLToPath(new URL('../bin/todo-gantt.js', import.meta.url));
@@ -158,4 +158,13 @@ test('快照：只保留 30 份、可恢复、坏名字拒绝', () => {
   assert.equal(listBackups(file)[0].tasks, 35); // 恢复前也留了快照，恢复本身可以反悔
   assert.ok(restoreBackup(file, '../../etc/passwd').error);
   assert.ok(restoreBackup(file, 'data-nope.json').error);
+});
+
+test('数据目录：各系统用各自的习惯位置，环境变量优先', () => {
+  assert.equal(dataDir({ TODO_GANTT_DATA_DIR: '/x' }, 'win32', '/h'), '/x');
+  assert.equal(dataDir({}, 'darwin', '/Users/a'), path.join('/Users/a', 'Library', 'Application Support', 'TodoGantt'));
+  assert.equal(dataDir({ APPDATA: 'C:\\Users\\a\\AppData\\Roaming' }, 'win32', 'C:\\Users\\a'), path.join('C:\\Users\\a\\AppData\\Roaming', 'TodoGantt'));
+  assert.equal(dataDir({}, 'win32', '/h'), path.join('/h', 'AppData', 'Roaming', 'TodoGantt'));
+  assert.equal(dataDir({ XDG_DATA_HOME: '/xdg' }, 'linux', '/h'), path.join('/xdg', 'TodoGantt'));
+  assert.equal(dataDir({}, 'linux', '/h'), path.join('/h', '.local', 'share', 'TodoGantt'));
 });

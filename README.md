@@ -8,24 +8,39 @@
 - **单机**：Mac 原生 App，数据在本机文件里，本机 agent 通过 CLI / MCP 直接读写。
 - **多端**：用 Docker 跑「时段待办服务」，Mac App、Windows、浏览器 / 手机、远程 agent 连同一份数据，实时同步。
 
-## 下载（预编译）
+## 怎么用（先看这里）
+
+先分清两样东西：**Mac App** 是带界面的程序，双击打开；**命令行 `todo-gantt`** 是给终端和 agent 用的（让 Claude Code 等直接读写你的待办），不是给人点的。
+
+| 你想… | 一行命令 | 得到什么 |
+|---|---|---|
+| **在 Mac 上直接用** | `curl -fsSL https://github.com/yaw0110/todo-gantt/releases/latest/download/install.sh \| sh` | 装好「时段待办」App 并自动打开（以后在启动台 / 应用程序里找），同时装好命令行 |
+| **让 agent 读写我的待办**（Mac / Linux） | 同上一行 | 命令行装到 `~/.local/bin/todo-gantt`，脚本会打印接入 Claude Code 的那条命令 |
+| **让 agent 读写我的待办**（Windows） | PowerShell 里：`irm https://github.com/yaw0110/todo-gantt/releases/latest/download/install.ps1 \| iex` | 命令行 `todo-gantt.exe`，自动加进 PATH |
+| **多台设备 / Windows 要界面** | `docker run …`（见下文「Docker 部署」） | 服务 + 浏览器（Edge / Chrome 里「安装为应用」，有独立窗口） |
+| **改代码** | `git clone` 后 `npm run mac:install`（见「从源码安装与运行」） | 从源码构建 |
+
+安装脚本会：下载最新发布 → 用 `SHA256SUMS.txt` 校验（不对就拒绝安装）→ 装好 → 去掉 macOS 的「来自网络」拦截标记，所以**不用**右键打开、也不用敲 `xattr`。不放心 `curl | sh` 的话，先下载下来看一眼再运行：`curl -fsSL …/install.sh -o install.sh && less install.sh && sh install.sh`。选项见 `sh install.sh -h`（`--app-only`、`--cli-only`、`--version v0.6.0`……）。
+
+### 手动下载
 
 到 [Releases](https://github.com/yaw0110/todo-gantt/releases/latest) 下载，每个文件都有 `SHA256SUMS.txt` 校验：
 
 | 文件 | 说明 |
 |---|---|
-| `TodoGantt-*-macos-universal.zip` | Mac App，Apple 芯片和 Intel 通用。**首次打开**：App 是 ad-hoc 签名（没有 Apple 开发者证书），解压后右键 →「打开」，或终端运行 `xattr -cr 时段待办.app` |
-| `todo-gantt-macos-arm64`、`todo-gantt-linux-x64`、`todo-gantt-windows-x64.exe` | CLI + MCP 单文件，**不需要装 Node**；agent 用法见下文。不含 `serve`（多端服务请用 Docker） |
+| `install.sh`、`install.ps1` | 上面的一键安装脚本 |
+| `TodoGantt-*-macos-universal.zip` | Mac App，Apple 芯片和 Intel 通用 |
+| `todo-gantt-macos-arm64`、`todo-gantt-linux-x64`、`todo-gantt-windows-x64.exe` | 命令行 + MCP 单文件，**不需要装 Node**；不含 `serve`（多端服务请用 Docker） |
 | `ghcr.io/yaw0110/todo-gantt` | Docker 多端同步服务镜像（amd64 / arm64） |
 
-**macOS 注意**：这些程序没有 Apple 开发者证书签名（ad-hoc 签名、未公证），用浏览器下载后会带「来自网络」的隔离标记，系统会直接拦截（App 弹警告，命令行程序会 `Killed: 9`）。下载后执行一次：
+**手动下载的 macOS 注意**：这些程序没有 Apple 开发者证书签名（ad-hoc 签名、未公证），用浏览器下载后会带「来自网络」的隔离标记，系统会拦截（App 弹警告，命令行程序会 `Killed: 9`）。下载后执行一次：
 
 ```sh
 xattr -cr 时段待办.app                       # Mac App（也可以右键 →「打开」）
 xattr -d com.apple.quarantine todo-gantt-macos-arm64 && chmod +x todo-gantt-macos-arm64   # 命令行程序
 ```
 
-用 `curl -L -o …` 或 `gh release download` 下载的不带隔离标记，不用这一步。Linux 下载后 `chmod +x` 即可。
+用 `curl -L -o …` 或 `gh release download` 下载的不带隔离标记，不用这一步；Linux 下载后 `chmod +x` 即可。命令行版的数据放在各系统习惯的位置：macOS `~/Library/Application Support/TodoGantt`（与 App 共用同一份）、Windows `%APPDATA%\TodoGantt`、Linux `~/.local/share/TodoGantt`，可用 `TODO_GANTT_DATA_DIR` 改。
 
 这些都由 GitHub Actions 在打 tag（`v*`）时自动构建（`.github/workflows/release.yml`）。
 
