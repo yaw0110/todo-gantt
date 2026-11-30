@@ -1,12 +1,20 @@
 # 时段待办（todo-gantt）
 
 [![CI](https://github.com/yaw0110/todo-gantt/actions/workflows/ci.yml/badge.svg)](https://github.com/yaw0110/todo-gantt/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/yaw0110/todo-gantt)](https://github.com/yaw0110/todo-gantt/releases/latest)
 
 按**时间段**安排每天要做的事，用**甘特图**看清一天 / 一周里每个时段在做什么，用**报表**复盘时间花在哪。
-零 npm 依赖。两种用法：
+零 npm 依赖，数据放在你自己的机器上。两种用法：
 
-- **单机**：Mac 原生 App，数据在本机文件里，本机 agent 通过 CLI / MCP 直接读写。
+- **单机**：Mac 原生 App，数据在本机文件里，本机 agent 通过命令行 / MCP 直接读写。
 - **多端**：用 Docker 跑「时段待办服务」，Mac App、Windows、浏览器 / 手机、远程 agent 连同一份数据，实时同步。
+
+| 组件 | 系统要求 |
+|---|---|
+| Mac App | macOS 13 及以上，Apple 芯片和 Intel 都行 |
+| 命令行 / MCP 单文件 | macOS（Apple 芯片）、Linux x64、Windows x64；不需要装 Node |
+| 多端同步服务 | Docker（amd64 / arm64），或 Node 22 以上直接运行 |
+| 从源码构建 | Node 22 以上；构建 Mac App 还需要 Xcode 命令行工具 |
 
 ## 怎么用（先看这里）
 
@@ -20,7 +28,7 @@
 | **多台设备 / Windows 要界面** | `docker run …`（见下文「Docker 部署」） | 服务 + 浏览器（Edge / Chrome 里「安装为应用」，有独立窗口） |
 | **改代码** | `git clone` 后 `npm run mac:install`（见「从源码安装与运行」） | 从源码构建 |
 
-安装脚本会：下载最新发布 → 用 `SHA256SUMS.txt` 校验（不对就拒绝安装）→ 装好 → 去掉 macOS 的「来自网络」拦截标记，所以**不用**右键打开、也不用敲 `xattr`。不放心 `curl | sh` 的话，先下载下来看一眼再运行：`curl -fsSL …/install.sh -o install.sh && less install.sh && sh install.sh`。选项见 `sh install.sh -h`（`--app-only`、`--cli-only`、`--version v0.6.0`……）。
+安装脚本会：下载最新发布 → 用 `SHA256SUMS.txt` 校验（不对就拒绝安装）→ 装好 → 去掉 macOS 的「来自网络」拦截标记，所以**不用**右键打开、也不用敲 `xattr`。不放心 `curl | sh` 的话，先下载下来看一眼再运行：`curl -fsSL …/install.sh -o install.sh && less install.sh && sh install.sh`。选项见 `sh install.sh -h`（`--app-only`、`--cli-only`、`--version v0.6.1`……）。Intel Mac 上脚本只装 App（命令行单文件目前只有 Apple 芯片版；Intel 上要命令行，请从源码用 `node bin/todo-gantt.js`）。
 
 ### 手动下载
 
@@ -44,10 +52,15 @@ xattr -d com.apple.quarantine todo-gantt-macos-arm64 && chmod +x todo-gantt-maco
 
 这些都由 GitHub Actions 在打 tag（`v*`）时自动构建（`.github/workflows/release.yml`）。
 
+### 更新与卸载
+
+- **更新**：再运行一遍安装命令，会下载最新版覆盖（数据不受影响）；App 没有自动更新。
+- **卸载**：删掉 `/Applications/时段待办.app`（或 `~/Applications/时段待办.app`）和 `~/.local/bin/todo-gantt`；Windows 删 `%LOCALAPPDATA%\todo-gantt` 并从用户 PATH 里去掉。数据在下面「数据」一节的位置，卸载**不会**删它，想彻底清掉再手动删。
+
 ## 从源码安装与运行
 
 ```sh
-cd ~/github/todo-gantt
+git clone https://github.com/yaw0110/todo-gantt.git && cd todo-gantt
 npm run mac:install      # 编译并装到 ~/Applications/时段待办.app（需要 Xcode 命令行工具，无需 npm install）
 open ~/Applications/时段待办.app
 npm run cli:install      # 可选：把 CLI 链接到 ~/.local/bin/todo-gantt
@@ -164,7 +177,7 @@ todo-gantt --help                   todo-gantt --version
 
 ### MCP
 
-本机（stdio）：`node ~/github/todo-gantt/bin/todo-gantt.js mcp`；服务（HTTP）：`POST /mcp`，带 `Authorization: Bearer <口令>`。工具相同：
+本机（stdio）：装好命令行后用 `todo-gantt mcp`（单文件版不需要 Node；从源码运行则是 `node bin/todo-gantt.js mcp`）；服务（HTTP）：`POST /mcp`，带 `Authorization: Bearer <口令>`。工具相同：
 
 | 工具 | 参数 | 作用 |
 |---|---|---|
@@ -182,11 +195,16 @@ todo-gantt --help                   todo-gantt --version
 接入：
 
 ```sh
-claude mcp add --scope user todo-gantt -- node ~/github/todo-gantt/bin/todo-gantt.js mcp   # Claude Code
-codex mcp add todo-gantt -- node ~/github/todo-gantt/bin/todo-gantt.js mcp                 # Codex
+# 本机：用一键安装脚本装好的命令行（~/.local/bin/todo-gantt）
+claude mcp add --scope user todo-gantt -- ~/.local/bin/todo-gantt mcp   # Claude Code
+codex mcp add todo-gantt -- ~/.local/bin/todo-gantt mcp                 # Codex
+
+# 远程：连 Docker 里的服务（把地址和口令换成你的）
+claude mcp add --transport http --scope user todo-gantt http://<服务地址>:8080/mcp \
+  --header "Authorization: Bearer <口令>"
 ```
 
-pi 不走 MCP，装好 CLI 后直接让它调用 `todo-gantt`。
+pi 不走 MCP，装好命令行后直接让它调用 `todo-gantt`。说明：服务端的 `/mcp` 接口我用 JSON-RPC 请求测过；上面接入 Claude Code / Codex 的命令参数来自它们的 `mcp add --help`，没有逐个实际连过。
 
 ### agent 支路的安全设计
 
@@ -212,17 +230,25 @@ CLI / MCP 是 agent 单独启动的进程，和 App 只在 `data.json` 这一个
 
 ## 数据
 
-App 的数据在 `~/Library/Application Support/TodoGantt/data.json`（每次启动先备份成 `data.backup.json`，CLI / MCP 写入前的快照在同目录 `backups/`）；浏览器调试时存在 `localStorage` 的 `todo-gantt:v1`。格式：
+数据是一个 `data.json`，放在各系统习惯的位置（`TODO_GANTT_DATA_DIR` 可改）：
+
+| 系统 | 位置 |
+|---|---|
+| macOS | `~/Library/Application Support/TodoGantt/`（Mac App 与命令行共用同一份） |
+| Windows（命令行） | `%APPDATA%\TodoGantt\` |
+| Linux（命令行） | `$XDG_DATA_HOME/TodoGantt/`，默认 `~/.local/share/TodoGantt/` |
+| Docker 服务 | 容器内 `/data/`（卷 `todo-gantt-data`） |
+
+同目录还有：Mac App 每次启动前备份的 `data.backup.json`、CLI / MCP 写入前的快照 `backups/`。浏览器直接打开页面调试时存在 `localStorage` 的 `todo-gantt:v1`。格式：
 
 ```json
 { "version": 1,
   "tasks": [{ "id": "…", "title": "写周报", "date": "2026-11-29", "start": 540, "end": 630,
               "category": "工作", "note": "", "done": false, "createdAt": 1795000000000 }],
   "settings": { "view": "day", "theme": "system", "fullDay": false, "palette": "morandi" } }
-任务可带 "source"：app（界面里建的）/ cli / mcp / api（后三者在报表里算 agent）。
 ```
 
-`start` / `end` 是当天第几分钟（540 = 09:00），导入时也接受 `"09:00"` 这样的字符串；导入按 id 合并。
+`start` / `end` 是当天第几分钟（540 = 09:00），导入时也接受 `"09:00"` 这样的字符串；导入按 id 合并。任务还可以带 `"source"`：`app`（界面里建的）/ `cli` / `mcp` / `api`，后三者在报表里算 agent 写入。
 
 ## 架构
 
@@ -278,7 +304,9 @@ Mac App / 浏览器 / PWA（服务模式）  页面 ⇄ HTTP + SSE ⇄ server.js
 | 目录 / 文件 | 作用 |
 |---|---|
 | `mac/` | `main.swift` 原生壳（窗口、菜单、缩放、文件面板、连接服务器）、`Info.plist`（版本构建时从 package.json 写入）、`make-icon.swift` |
-| `scripts/` | `build-mac.sh`（编译 Swift、同步页面、做图标、签名）、`serve.js`（浏览器调试 / e2e 用的本地静态服务） |
+| `scripts/` | `build-mac.sh`（编译 Swift、同步页面、做图标、签名；`--universal` 出通用包，`--zip` 打包）、`build-cli.mjs`（命令行打成单文件）、`serve.js`（浏览器调试 / e2e 用的本地静态服务） |
+| `install.sh`、`install.ps1` | 一键安装脚本（随 Release 发布） |
+| `.github/workflows/` | `ci.yml`（每次推送 / PR）、`release.yml`（打 tag 发布） |
 | `Dockerfile`、`docker-compose.yml`、`.env.example` | Docker 部署 |
 | `manifest.webmanifest`、`sw.js`、`icons/` | 安装为应用（PWA） |
 | `test/*.test.js` | 单元测试：domain、store、nlp、ops、report、cli-mcp（含并发写、MCP 握手）、server、**architecture（分层规则）** |
@@ -295,7 +323,9 @@ Mac App / 浏览器 / PWA（服务模式）  页面 ⇄ HTTP + SSE ⇄ server.js
 npm test                 # 单元测试（node --test，无依赖）
 PLAYWRIGHT_CORE=<playwright-core 目录> npm run e2e   # 浏览器端到端测试（用本机 Chrome；找不到 playwright-core 会跳过）
 npm start                # 浏览器调试：http://127.0.0.1:5178/（加 ?demo 填示例）
-npm run mac              # 构建 App
+npm run mac              # 构建 Mac App（只编译本机架构）
+npm run mac:release      # 通用二进制（Apple 芯片 + Intel）并打成 zip，发布用
+npm run cli:build        # 命令行打成当前平台的单文件，产物在 dist/cli/（首次会把 esbuild / postject 装到 dist/.tools）
 ```
 
 App 自检截图（用临时数据目录，不碰真实数据）：
@@ -305,3 +335,15 @@ TODO_GANTT_DATA_DIR=/tmp/tg TODO_GANTT_QUERY='?demo' TODO_GANTT_SNAPSHOT=/tmp/tg
   [TODO_GANTT_EVAL='todoApp.setView("week")'] [TODO_GANTT_SNAPSHOT_DELAY=秒] \
   dist/时段待办.app/Contents/MacOS/TodoGantt      # 截完自动退出
 ```
+
+### 发布
+
+改 `package.json` 的版本 → 提交推送 → 打同名标签并推送：
+
+```sh
+git tag -a v0.6.2 -m "说明" && git push origin v0.6.2
+```
+
+GitHub Actions 自动：跑测试 → 构建 Mac App 通用包和三平台命令行单文件 → 推送 Docker 多架构镜像到 ghcr.io → 创建 Release（附校验和和安装脚本）。标签必须和 `package.json` 的版本一致，否则失败。在 Actions 页手动运行 Release 默认只演练（不推镜像、不建 Release）。
+
+`ci.yml` 每次推送 / PR 跑单元测试、三平台命令行打包冒烟、Mac App 构建、Docker 构建和启动冒烟。GitHub 的 macOS 构建机偶尔排队很久甚至任务被取消（报 `not acquired by Runner`），重跑失败的任务即可：`gh run rerun <run-id> --failed`。
