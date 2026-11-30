@@ -18,6 +18,15 @@
 | `todo-gantt-macos-arm64`、`todo-gantt-linux-x64`、`todo-gantt-windows-x64.exe` | CLI + MCP 单文件，**不需要装 Node**；agent 用法见下文。不含 `serve`（多端服务请用 Docker） |
 | `ghcr.io/yaw0110/todo-gantt` | Docker 多端同步服务镜像（amd64 / arm64） |
 
+**macOS 注意**：这些程序没有 Apple 开发者证书签名（ad-hoc 签名、未公证），用浏览器下载后会带「来自网络」的隔离标记，系统会直接拦截（App 弹警告，命令行程序会 `Killed: 9`）。下载后执行一次：
+
+```sh
+xattr -cr 时段待办.app                       # Mac App（也可以右键 →「打开」）
+xattr -d com.apple.quarantine todo-gantt-macos-arm64 && chmod +x todo-gantt-macos-arm64   # 命令行程序
+```
+
+用 `curl -L -o …` 或 `gh release download` 下载的不带隔离标记，不用这一步。Linux 下载后 `chmod +x` 即可。
+
 这些都由 GitHub Actions 在打 tag（`v*`）时自动构建（`.github/workflows/release.yml`）。
 
 ## 从源码安装与运行
