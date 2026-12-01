@@ -74,9 +74,14 @@ install_app() {
   zip=$(grep -o 'TodoGantt-[^ ]*-macos-universal\.zip' "$TMP/SHA256SUMS.txt" | head -n 1)
   [ -n "$zip" ] || die "发布里没有 Mac App 包"
   fetch "$zip"
+  SYS_APPS="${TODO_GANTT_SYSTEM_APP_DIR:-/Applications}"
   dir="$APP_DIR"
   if [ -z "$dir" ]; then
-    if [ -w /Applications ]; then dir=/Applications; else dir="${HOME}/Applications"; fi
+    # 已经装过就更新原来那一份，不要在另一个位置再装一个（会变成系统里两个「时段待办」）
+    if [ -d "${HOME}/Applications/时段待办.app" ]; then dir="${HOME}/Applications"
+    elif [ -d "${SYS_APPS}/时段待办.app" ]; then dir="$SYS_APPS"
+    elif [ -w "$SYS_APPS" ]; then dir="$SYS_APPS"
+    else dir="${HOME}/Applications"; fi
   fi
   mkdir -p "$dir"
   rm -rf "$TMP/app" && mkdir -p "$TMP/app"
@@ -88,6 +93,11 @@ install_app() {
   mv "$TMP/app/时段待办.app" "${dir}/时段待办.app"
   xattr -cr "${dir}/时段待办.app" 2>/dev/null || true
   say "✓ Mac App 已安装：${dir}/时段待办.app（在启动台 / 应用程序里找「时段待办」）"
+  for other in "${HOME}/Applications" "$SYS_APPS"; do
+    if [ "$other" != "$dir" ] && [ -d "${other}/时段待办.app" ]; then
+      say "  ! 另一个位置还有一份旧的：${other}/时段待办.app。系统里会显示成两个应用，确认不要了可以删掉它（数据是共用的，不会丢）。"
+    fi
+  done
   if [ "$OPEN" = 1 ]; then open "${dir}/时段待办.app" >/dev/null 2>&1 || true; fi
 }
 

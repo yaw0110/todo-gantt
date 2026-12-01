@@ -21,6 +21,8 @@ APP="dist/时段待办.app"
 BUILD="dist/.build"
 VERSION=$(node -p "require('./package.json').version")
 mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources/web" "${BUILD}"
+# 构建产物放在 dist/ 里，只是中间品：告诉 Spotlight 不要索引它，否则系统里会多出一个「重复的应用」
+touch dist/.metadata_never_index
 
 compile() { # 架构 输出文件
   swiftc -O -swift-version 5 -target "$1-apple-macos13.0" \
